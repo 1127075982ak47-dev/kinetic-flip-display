@@ -1,0 +1,2779 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Kinetic Flip Display · 36×16 翻转点阵屏</title>
+    <style>
+        :root {
+            --bg-grad-start: #ffffff;
+            --bg-grad-end: #4d4d4d;
+            --panel-bg: rgba(15, 18, 24, 0.96);
+            --card-bg: rgba(22, 27, 36, 0.88);
+            --card-bg-hover: rgba(28, 34, 46, 0.96);
+            --border-color: rgba(255, 255, 255, 0.08);
+            --border-active: rgba(91, 140, 255, 0.6);
+            --accent-blue: #5b8cff;
+            --accent-cyan: #38bdf8;
+            --text-main: #f8fafc;
+            --text-sub: #94a3b8;
+            --danger: #ef4444;
+        }
+
+        * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+        body {
+            background: var(--bg-grad-end); color: var(--text-main);
+            font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", "Segoe UI", Roboto, sans-serif;
+            font-size: 13px; height: 100vh; overflow: hidden; display: flex; letter-spacing: -0.01em;
+        }
+
+        /* 3D 渲染主视口 (柔和中性渐变) */
+        #viewport {
+            flex: 1; position: relative; height: 100%; cursor: grab;
+            background: radial-gradient(circle at 50% 50%, var(--bg-grad-start) 0%, var(--bg-grad-end) 100%);
+            transition: background 0.4s ease;
+        }
+        #viewport:active { cursor: grabbing; }
+
+        /* ---------- 翻转屏禅模式 ---------- */
+        body.flip-zen #studio-panel { display: none; }
+        body.flip-zen .hud-top { display: none; }
+        body.flip-zen #wave-quick-nav { display: none; }
+        body.flip-zen #mobile-menu-toggle { display: none; }
+        body.flip-zen #wheel-toast { bottom: 92px; }
+        #flip-dock {
+            position: absolute; left: 50%; bottom: 26px; transform: translateX(-50%);
+            display: none; align-items: center; gap: 8px; padding: 8px 10px;
+            background: rgba(14, 16, 20, 0.78); border: 1px solid rgba(255, 255, 255, 0.10);
+            border-radius: 999px; backdrop-filter: blur(18px); z-index: 30;
+            box-shadow: 0 10px 40px rgba(0, 0, 0, 0.45);
+        }
+        body.flip-zen #flip-dock { display: flex; }
+        #flip-dock button {
+            border: 1px solid rgba(255, 255, 255, 0.10); background: rgba(255, 255, 255, 0.05);
+            color: #cfd6e1; font-size: 12px; padding: 6px 12px; border-radius: 999px; cursor: pointer;
+        }
+        #flip-dock button:hover { background: rgba(255, 255, 255, 0.12); color: #fff; }
+        #flip-dock button.on { background: #f2ede3; border-color: #f2ede3; color: #14161b; font-weight: 600; }
+        #flip-dock input {
+            width: 190px; background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.10);
+            color: #f2ede3; font-size: 12px; padding: 6px 12px; border-radius: 999px; outline: none;
+        }
+        #flip-dock .sep { width: 1px; height: 18px; background: rgba(255, 255, 255, 0.12); }
+
+        #canvas-container { width: 100%; height: 100%; }
+
+        /* 视口顶部状态 HUD */
+        .hud-top {
+            position: absolute; top: 20px; left: 24px; display: flex; flex-direction: column;
+            gap: 8px; pointer-events: none; z-index: 10;
+        }
+        .hud-pill {
+            display: inline-flex; align-items: center; gap: 8px;
+            padding: 7px 14px; border-radius: 20px;
+            background: rgba(12, 15, 20, 0.85); backdrop-filter: blur(16px);
+            border: 1px solid var(--border-color); color: var(--text-sub); font-size: 12px;
+            box-shadow: 0 4px 20px rgba(0,0,0,0.15);
+        }
+        .hud-dot { width: 7px; height: 7px; border-radius: 50%; background: #10b981; }
+        .hud-dot.warn { background: var(--danger); }
+        .kbd { font: 600 10px monospace; padding: 1px 5px; border-radius: 4px; color: #cbd5e1; border: 1px solid var(--border-color); background: #1e2430; }
+
+        /* 变焦自适应控制器 */
+        #zoom-controller {
+            position: absolute; bottom: 26px; left: 26px; z-index: 15;
+            background: rgba(12, 15, 20, 0.88); backdrop-filter: blur(16px);
+            border: 1px solid var(--border-color); border-radius: 24px;
+            padding: 7px 14px; display: flex; align-items: center; gap: 10px;
+            box-shadow: 0 6px 24px rgba(0,0,0,0.3);
+        }
+        .zoom-btn {
+            background: none; border: none; color: var(--text-main);
+            font-size: 15px; font-weight: bold; cursor: pointer; padding: 0 3px; line-height: 1;
+        }
+        .zoom-btn:hover { color: var(--accent-cyan); }
+        #zoom-slider {
+            -webkit-appearance: none; width: 90px; height: 3px;
+            background: #2b3342; border-radius: 2px; outline: none;
+        }
+        #zoom-slider::-webkit-slider-thumb {
+            -webkit-appearance: none; width: 12px; height: 12px; border-radius: 50%;
+            background: #fff; cursor: pointer; border: 2px solid var(--accent-blue);
+        }
+        .btn-autofit {
+            font-size: 11px; padding: 3px 9px; border-radius: 12px; border: 1px solid var(--border-color);
+            background: rgba(255,255,255,0.06); color: var(--accent-cyan); cursor: pointer; transition: all 0.2s;
+        }
+        .btn-autofit:hover { background: rgba(6, 182, 212, 0.15); border-color: var(--accent-cyan); }
+
+        #wave-quick-nav {
+            position: absolute; bottom: 26px; right: 500px; z-index: 15; display: flex; gap: 8px;
+        }
+        .quick-btn {
+            background: rgba(12, 15, 20, 0.88); backdrop-filter: blur(16px);
+            border: 1px solid var(--border-color); color: var(--text-main);
+            padding: 7px 14px; border-radius: 20px; font-size: 12px; font-weight: 500;
+            cursor: pointer; transition: all 0.2s;
+        }
+        .quick-btn:hover { border-color: var(--accent-blue); background: #222938; }
+
+        /* 悬浮 Toast */
+        #wheel-toast {
+            position: absolute; bottom: 36px; left: 50%;
+            transform: translateX(-50%) translateY(20px);
+            opacity: 0; transition: all 0.28s cubic-bezier(0.16, 1, 0.3, 1);
+            background: rgba(12, 15, 20, 0.94); backdrop-filter: blur(20px);
+            border: 1px solid var(--border-active); color: #fff;
+            padding: 9px 24px; border-radius: 30px; font-size: 13px; font-weight: 500;
+            pointer-events: none; z-index: 20; box-shadow: 0 8px 32px rgba(91, 140, 255, 0.25);
+        }
+        #wheel-toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+        /* 录制进度 HUD */
+        #rec-progress-overlay {
+            position: absolute; top: 20px; right: 500px; z-index: 20;
+            background: rgba(220, 38, 38, 0.94); backdrop-filter: blur(14px);
+            border-radius: 20px; padding: 7px 16px; color: #fff; font-size: 12px;
+            font-weight: 600; display: none; align-items: center; gap: 8px;
+            box-shadow: 0 0 20px rgba(220, 38, 38, 0.35);
+        }
+
+        /* 配置导出模态窗 */
+        #config-modal {
+            position: absolute; inset: 0; background: rgba(8, 10, 15, 0.85);
+            backdrop-filter: blur(16px); z-index: 200; display: none; align-items: center; justify-content: center;
+        }
+        .modal-box {
+            width: 560px; max-width: 90%; background: #131720; border: 1px solid var(--border-color);
+            border-radius: 16px; padding: 22px; box-shadow: 0 20px 50px rgba(0,0,0,0.6);
+        }
+        .modal-title { font-size: 15px; font-weight: 600; margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center; }
+        .modal-area {
+            width: 100%; height: 210px; background: #0a0d12; border: 1px solid var(--border-color);
+            color: #38bdf8; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px;
+            padding: 10px; border-radius: 8px; resize: vertical; outline: none; margin-bottom: 14px;
+        }
+
+        #mobile-menu-toggle {
+            display: none; position: absolute; top: 20px; right: 20px; z-index: 30;
+            background: var(--card-bg); border: 1px solid var(--border-color);
+            color: var(--text-main); padding: 9px 14px; border-radius: 8px;
+            font-size: 13px; font-weight: 600; cursor: pointer;
+        }
+
+        /* 侧边控制台 */
+        #studio-panel {
+            width: 480px; background: var(--panel-bg); backdrop-filter: blur(30px);
+            border-left: 1px solid var(--border-color); display: flex;
+            flex-direction: column; height: 100%; z-index: 25;
+            box-shadow: -12px 0 40px rgba(0, 0, 0, 0.45); transition: transform 0.3s ease;
+        }
+
+        .panel-head {
+            padding: 18px 22px; border-bottom: 1px solid var(--border-color);
+            background: rgba(11, 14, 19, 0.95); display: flex; justify-content: space-between; align-items: center;
+        }
+        .panel-title { font-size: 15px; font-weight: 700; color: #fff; }
+        .panel-sub { font-size: 11px; color: var(--text-sub); margin-top: 2px; }
+
+        .panel-body { flex: 1; overflow-y: overlay; padding: 16px 20px 60px; }
+        .panel-body::-webkit-scrollbar { width: 5px; }
+        .panel-body::-webkit-scrollbar-thumb { background: #242a38; border-radius: 3px; }
+
+        .card {
+            background: var(--card-bg); border: 1px solid var(--border-color);
+            border-radius: 12px; padding: 14px; margin-bottom: 12px;
+            box-shadow: 0 4px 16px rgba(0,0,0,0.12);
+        }
+        .card-header {
+            font-size: 11px; font-weight: 700; color: #f1f5f9;
+            text-transform: uppercase; letter-spacing: 0.08em; margin-bottom: 12px;
+            display: flex; justify-content: space-between; align-items: center;
+        }
+
+        .ctrl-row { margin-bottom: 10px; }
+        .ctrl-row:last-child { margin-bottom: 0; }
+        .ctrl-label { display: flex; justify-content: space-between; font-size: 12px; margin-bottom: 5px; color: #cbd5e1; }
+        .ctrl-val { font-family: monospace; font-weight: 600; color: var(--accent-cyan); }
+
+        input[type="range"] {
+            -webkit-appearance: none; width: 100%; height: 3px;
+            background: #252b38; border-radius: 2px; outline: none;
+        }
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none; width: 13px; height: 13px; border-radius: 50%;
+            background: #fff; border: 2px solid var(--accent-blue); cursor: pointer;
+            box-shadow: 0 0 8px rgba(59, 130, 246, 0.35);
+        }
+
+        input[type="text"], select {
+            width: 100%; background: #0c0e14; border: 1px solid var(--border-color);
+            color: #fff; padding: 8px 10px; border-radius: 8px; font-size: 12px;
+            outline: none; transition: border-color 0.2s;
+        }
+        input[type="text"]:focus, select:focus { border-color: var(--accent-blue); }
+
+        input[type="color"] {
+            -webkit-appearance: none; border: none; width: 30px; height: 30px;
+            border-radius: 6px; cursor: pointer; background: none;
+        }
+        input[type="color"]::-webkit-color-swatch-wrapper { padding: 0; }
+        input[type="color"]::-webkit-color-swatch { border: 1px solid var(--border-color); border-radius: 6px; }
+
+        .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+        .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; }
+        .grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+
+        button {
+            background: #1a202c; border: 1px solid var(--border-color);
+            color: #e2e8f0; padding: 8px 10px; border-radius: 8px;
+            font-size: 12px; font-weight: 500; cursor: pointer;
+            transition: all 0.15s ease; text-align: center;
+        }
+        button:hover { background: var(--card-bg-hover); border-color: var(--border-active); color: #fff; }
+        button.btn-primary {
+            background: linear-gradient(180deg, #3b82f6, #2563eb); border-color: rgba(147, 197, 253, 0.4); color: #fff; font-weight: 600;
+        }
+        button.btn-primary:hover { background: #1d4ed8; }
+        button.active-face {
+            background: #1e3a8a; border-color: #60a5fa; color: #93c5fd; font-weight: 700;
+        }
+        .btn-reset-sub {
+            padding: 4px 8px; font-size: 11px; color: var(--text-sub); background: #10141c;
+        }
+        .btn-reset-sub:hover { color: #f87171; border-color: #7f1d1d; }
+
+        .preset-chip {
+            padding: 8px 6px; font-size: 11px; border-radius: 8px;
+            background: #10141c; border: 1px solid var(--border-color);
+            color: var(--text-main); text-align: center; line-height: 1.4; transition: all 0.2s;
+        }
+        .preset-chip:hover { border-color: var(--accent-blue); background: #171d28; }
+        .preset-chip.active { background: #1a2538; border-color: var(--accent-blue); font-weight: 700; color: #93c5fd; }
+
+        /* 动力学算法分组导航 */
+        .algo-category-bar { display:flex; flex-wrap:wrap; gap:6px; margin:2px 0 10px; }
+        .algo-cat-btn {
+            flex:1 1 auto; min-width:74px; padding:6px 8px; border-radius:999px;
+            background:#0f141d; color:#94a3b8; border:1px solid var(--border-color);
+            font-size:10px; white-space:nowrap;
+        }
+        .algo-cat-btn:hover { color:#fff; border-color:rgba(91,140,255,.45); }
+        .algo-cat-btn.active {
+            color:#dbeafe; background:rgba(59,130,246,.13); border-color:rgba(96,165,250,.65);
+            box-shadow:inset 0 0 0 1px rgba(96,165,250,.08);
+        }
+        .algo-meta {
+            margin:2px 0 10px; padding:9px 10px; border-radius:8px;
+            background:rgba(8,12,18,.55); border:1px solid rgba(255,255,255,.06);
+        }
+        .algo-meta-top { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:5px; }
+        .algo-meta-cat { font-size:10px; color:#93c5fd; font-weight:700; letter-spacing:.04em; }
+        .algo-meta-profile { font-size:10px; color:#64748b; }
+        .algo-meta-desc { font-size:11px; line-height:1.55; color:#aab6c8; }
+
+        /* 2D 排版微画布 (带物理缝隙网格映射) */
+        .text-preview-wrap {
+            position: relative; aspect-ratio: 2 / 1; width: 100%; margin: 8px 0 10px; overflow: hidden; border-radius: 8px;
+            border: 1px solid var(--border-color); background: #0c0e14; box-shadow: inset 0 2px 8px rgba(0,0,0,0.5);
+        }
+        #text-layout-preview { width: 100%; height: 100%; display: block; cursor: crosshair; }
+        .preview-hint { position: absolute; right: 8px; bottom: 6px; font-size: 10px; color: #64748b; pointer-events: none; }
+
+        .swatch-drop-zone {
+            border: 1px dashed var(--border-color); background: #10141c;
+            border-radius: 6px; padding: 8px; text-align: center; cursor: pointer;
+            transition: all 0.2s;
+        }
+        .swatch-drop-zone.dragover { border-color: var(--accent-cyan); background: rgba(6, 182, 212, 0.12); }
+
+        #global-drop-overlay {
+            position: absolute; inset: 0; background: rgba(8, 10, 15, 0.92);
+            backdrop-filter: blur(8px); border: 3px dashed var(--accent-cyan);
+            z-index: 100; display: none; align-items: center; justify-content: center;
+            flex-direction: column; gap: 12px; pointer-events: none;
+        }
+
+        .btn-record {
+            width: 100%; padding: 12px; background: #b91c1c; border: 1px solid #ef4444;
+            color: #fff; font-weight: 700; border-radius: 8px; margin-top: 8px;
+        }
+        .btn-record:hover { background: #dc2626; }
+        .btn-record.recording { background: #7f1d1d; animation: pulse 1.2s infinite; }
+        @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.5; } }
+
+        .toggle-wrap { display: flex; align-items: center; gap: 8px; font-size: 12px; cursor: pointer; }
+        .toggle-checkbox { width: 16px; height: 16px; accent-color: var(--accent-blue); cursor: pointer; }
+
+        @media (max-width: 860px) {
+            #mobile-menu-toggle { display: block; }
+            #studio-panel {
+                position: absolute; top: 0; right: 0; width: 100%; max-width: 440px;
+                height: 100%; transform: translateX(100%);
+            }
+            #studio-panel.mobile-open { transform: translateX(0); }
+            #zoom-controller { bottom: 18px; left: 18px; }
+            #wave-quick-nav { bottom: 18px; right: 18px; }
+            .hud-top { top: 18px; left: 18px; }
+        }
+    </style>
+    <!-- Three.js 与 OrbitControls -->
+    <script src="lib/three.min.js"></script>
+    <script src="lib/OrbitControls.js"></script>
+</head>
+<body>
+
+    <div id="global-drop-overlay">
+        <h3 style="font-size: 20px; color: #fff;">松开鼠标载入素材</h3>
+        <p style="color: var(--accent-cyan);">支持拖入 1~3 张图片自动顺序映射至面 A / B / C</p>
+    </div>
+
+    <!-- 配置导出/导入模态弹窗 -->
+    <div id="config-modal">
+        <div class="modal-box">
+            <div class="modal-title">
+                <span>参数配置 JSON 数据 (导出 / 导入)</span>
+                <button class="btn-reset-sub" onclick="closeConfigModal()">✕ 关闭</button>
+            </div>
+            <textarea id="config-json-area" class="modal-area" spellcheck="false" placeholder="在此粘贴导出的 JSON 字符串..."></textarea>
+            <div class="grid-3">
+                <button class="btn-primary" onclick="copyConfigToClipboard()">一键复制到剪贴板</button>
+                <button onclick="downloadConfigFile()">下载配置 JSON 文件</button>
+                <button onclick="applyImportedConfig()" style="background:#059669; border-color:#10b981; color:#fff;">载入应用此配置</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 3D 渲染主视口 -->
+    <div id="viewport">
+        <div class="hud-top">
+            <div class="hud-pill">
+                <div class="hud-dot" id="clearance-dot"></div>
+                <span id="clearance-text">回转防碰撞校验: 安全</span>
+            </div>
+            <div class="hud-pill" style="font-size: 11px;">
+                <span id="hud-wheel-mode-label">滚轮模式：轮巡动力学算法 · <span class="kbd">Shift</span> 推进翻转</span>
+            </div>
+        </div>
+
+        <div id="rec-progress-overlay">
+            <span style="display:inline-block; width:8px; height:8px; border-radius:50%; background:#fff; animation:pulse 1s infinite;"></span>
+            <span id="rec-progress-text">正在闭环采集动力学周期: 0.0s</span>
+        </div>
+
+        <button id="mobile-menu-toggle">控制台 ⚙️</button>
+
+        <!-- 左下角自适应与手动变焦 -->
+        <div id="zoom-controller">
+            <button class="btn-autofit" id="btn-autofit" title="根据矩阵尺寸自适应居中">自适应居中</button>
+            <button class="zoom-btn" id="zoom-out-btn" title="缩小">-</button>
+            <input type="range" id="zoom-slider" min="10" max="100" step="0.5" value="48">
+            <button class="zoom-btn" id="zoom-in-btn" title="放大">+</button>
+        </div>
+
+        <!-- 视口波形快切按键 -->
+        <div id="wave-quick-nav">
+            <button class="quick-btn" id="quick-prev-wave">⏮ 上一算法</button>
+            <button class="quick-btn" id="quick-next-wave">下一算法 ⏭</button>
+        </div>
+
+
+        <!-- 翻转屏极简工具条（禅模式） -->
+        <div id="flip-dock">
+            <button id="dock-clock" class="on" onclick="flipSetMode('clock')">时钟</button>
+            <button id="dock-text" onclick="flipSetMode('text')">文字</button>
+            <button id="dock-marquee" onclick="flipSetMode('marquee')">跑马灯</button>
+            <button id="dock-ripple" onclick="flipSetMode('ripple')">涟漪</button>
+            <div class="sep"></div>
+            <input type="text" id="dock-text-input" value="FLIP DISPLAY" placeholder="输入文字（英文每行 5 字）">
+            <div class="sep"></div>
+            <button id="dock-zen" onclick="flipToggleZen()">控制台</button>
+        </div>
+        <div id="wheel-toast">已就绪</div>
+        <div id="canvas-container"></div>
+    </div>
+
+    <!-- 侧边控制台 -->
+    <div id="studio-panel">
+        <div class="panel-head">
+            <div>
+                <div class="panel-title">KINETIC FLIP DISPLAY</div>
+                <div class="panel-sub">36×16 Flip-Dot Matrix · 三色点阵显示</div>
+            </div>
+            <label class="toggle-wrap" title="自动循环演示所有波形">
+                <input type="checkbox" id="toggle-auto-loop" class="toggle-checkbox">
+                <span>自动巡展</span>
+            </label>
+        </div>
+
+        <div class="panel-body">
+
+            <!-- 07. 翻转屏模式 -->
+            <div class="card" style="border-color: rgba(238, 179, 255, 0.55);">
+                <div class="card-header">
+                    <span>翻转屏显示 (Flip-Dot Display)</span>
+                    <span style="font-size: 10px; color: #f0abfc;">36×16 三色点阵</span>
+                </div>
+                <div class="grid-2">
+                    <button class="preset-chip active" id="flip-btn-clock" onclick="flipSetMode('clock')">翻页时钟</button>
+                    <button class="preset-chip" id="flip-btn-text" onclick="flipSetMode('text')">静态文字</button>
+                </div>
+                <div class="grid-2" style="margin-top: 6px;">
+                    <button class="preset-chip" id="flip-btn-marquee" onclick="flipSetMode('marquee')">跑马灯滚动</button>
+                    <button class="preset-chip" id="flip-btn-ripple" onclick="flipSetMode('ripple')">手触涟漪</button>
+                </div>
+                <input type="text" id="flip-text-input" value="FLIP DISPLAY" placeholder="输入要显示的文字（英文每行 5 个字符 / 中文 1~2 字）" style="margin-top: 8px;">
+                <div style="font-size: 11px; color: var(--text-sub); margin-top: 6px;">
+                    5×7 点阵字库排版：每行 5 个字、共 2 行；英文数字最清晰，中文受分辨率限制
+                </div>
+                <div style="font-size: 11px; color: var(--text-sub); margin-top: 4px;">
+                    滚轮 / 上一算法·下一算法：切换翻转编排（只换算法，不动当前画面）
+                </div>
+            </div>
+            <!-- 00. 参数导出与导入选项 -->
+            <div class="card" style="border-color: rgba(91, 140, 255, 0.4);">
+                <div class="card-header">
+                    <span>参数配置导出与备份 (Config I/O)</span>
+                    <span style="font-size: 10px; color: var(--accent-cyan);">JSON 自由读写</span>
+                </div>
+                <div class="grid-2">
+                    <button class="btn-primary" onclick="openExportConfigModal()">导出当前参数 (JSON)</button>
+                    <button onclick="openImportConfigModal()">导入配置 / 粘贴参数</button>
+                </div>
+            </div>
+
+            <!-- 01. 纯色高阶设计预设 (高级纯净色彩体系) -->
+            <div class="card">
+                <div class="card-header">
+                    <span>纯色展陈预设体系 (Pure Palette)</span>
+                    <span style="font-size: 10px; color: #a5f3fc;">大地与中性冷暖</span>
+                </div>
+                <div class="grid-4">
+                    <button class="preset-chip active" id="p-btn-0" onclick="applyFullPreset(0)">JUMETA 原生<br><span style="color:#90b5fe; font-size:10px;">蔚蓝紫纯色</span></button>
+                    <button class="preset-chip" id="p-btn-1" onclick="applyFullPreset(1)">旷野鼠尾草<br><span style="color:#94a89a; font-size:10px;">灰绿与砂岩</span></button>
+                    <button class="preset-chip" id="p-btn-2" onclick="applyFullPreset(2)">暖日陶白<br><span style="color:#e2d9cc; font-size:10px;">燕麦与焦糖</span></button>
+                    <button class="preset-chip" id="p-btn-3" onclick="applyFullPreset(3)">极地冰川灰<br><span style="color:#8ea8c3; font-size:10px;">冷青蓝曜石</span></button>
+                </div>
+            </div>
+
+            <!-- 02. 阵列规格与物理几何 -->
+            <div class="card">
+                <div class="card-header">02 / 矩阵规格与物理几何</div>
+                <div class="grid-2">
+                    <div class="ctrl-row">
+                        <div class="ctrl-label"><label>矩阵列数 (Cols)</label><span class="ctrl-val" id="val-cols">36</span></div>
+                        <input type="range" id="param-cols" min="4" max="60" step="1" value="36">
+                    </div>
+                    <div class="ctrl-row">
+                        <div class="ctrl-label"><label>矩阵行数 (Rows)</label><span class="ctrl-val" id="val-rows">16</span></div>
+                        <input type="range" id="param-rows" min="2" max="32" step="1" value="16">
+                    </div>
+                </div>
+                <div class="grid-2">
+                    <div class="ctrl-row">
+                        <div class="ctrl-label"><label>截面边长 (Side mm)</label><span class="ctrl-val" id="val-side">70</span></div>
+                        <input type="range" id="param-side" min="20" max="250" step="5" value="70">
+                    </div>
+                    <div class="ctrl-row">
+                        <div class="ctrl-label"><label>轴心间距 (Gap mm)</label><span class="ctrl-val" id="val-gap">2 mm</span></div>
+                        <input type="range" id="param-gap" min="0" max="80" step="1" value="2">
+                    </div>
+                </div>
+                <div class="ctrl-row" style="margin-top: 4px;">
+                    <div class="ctrl-label">
+                        <label>棱柱倒圆角半径 (Fillet Radius)</label>
+                        <span class="ctrl-val" id="val-radius">2.5 mm</span>
+                    </div>
+                    <input type="range" id="param-radius" min="0" max="20" step="0.5" value="2.5">
+                </div>
+                <div style="font-size: 11px; color: var(--text-sub); margin-top: 4px;" id="clearance-summary">
+                    计算中...
+                </div>
+            </div>
+
+            <!-- 03. 物理缝隙对齐与模块化排版 -->
+            <div class="card">
+                <div class="card-header">
+                    <span>03 / 物理缝隙对齐与模块化排版</span>
+                    <button class="btn-reset-sub" id="btn-fix-aspect">一键比例矫正</button>
+                </div>
+
+                <!-- 面 B 预印排版 -->
+                <div style="background: rgba(9, 12, 18, 0.6); border-radius: 8px; padding: 10px; margin-bottom: 10px; border: 1px solid var(--border-active);">
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+                        <span style="color: var(--accent-blue); font-weight: 700; font-size: 12px;">面 B (120° / 视觉焦点层)</span>
+                        <button class="btn-reset-sub" onclick="resetFace('B')">重置此面</button>
+                    </div>
+                    <div style="display: flex; gap: 8px; align-items: center; margin-bottom: 8px;">
+                        <input type="color" id="picker-b-bg" value="#ffffff" title="底色">
+                        <input type="color" id="picker-b-txt" value="#1486ff" title="字色">
+                        <input type="text" id="text-b-main" value="JUMETA" placeholder="主文字内容" style="flex:1;">
+                    </div>
+                    <div style="margin-bottom: 8px;">
+                        <input type="text" id="text-b-sub" value="" placeholder="副标题文本 (可选)">
+                    </div>
+
+                    <!-- 2D 实时可交互排版画布 (带物理网格线映射) -->
+                    <div class="text-preview-wrap">
+                        <canvas id="text-layout-preview" width="800" height="400"></canvas>
+                        <div class="preview-hint">✛ 蓝色虚线为 36×16 真实叶片缝隙 | 拖拽自由定位</div>
+                    </div>
+
+                    <!-- 核心进化：物理缝隙对齐工具集 -->
+                    <div class="grid-3" style="margin-bottom: 10px;">
+                        <button onclick="snapTextToPhysicalGrid()" style="background:#1e293b; color:#38bdf8; border-color:#0284c7; font-weight:600;">⚡ 吸附至叶片缝隙</button>
+                        <button onclick="autoFitTextFontSize()" style="background:#1e293b; color:#a7f3d0; border-color:#059669;">一键字号自适应</button>
+                        <button onclick="alignTextToCenter()" style="background:#1e293b; color:#fed7aa; border-color:#d97706;">绝对居中对齐</button>
+                    </div>
+
+                    <div class="grid-2">
+                        <div class="ctrl-row">
+                            <div class="ctrl-label"><label>字号大小</label><span class="ctrl-val" id="val-b-fsize">220px</span></div>
+                            <input type="range" id="param-b-fsize" min="40" max="480" step="5" value="220">
+                        </div>
+                        <div class="ctrl-row">
+                            <div class="ctrl-label"><label>字间距</label><span class="ctrl-val" id="val-b-track">80px</span></div>
+                            <input type="range" id="param-b-track" min="-5" max="140" step="1" value="80">
+                        </div>
+                    </div>
+                    <div class="grid-2">
+                        <div class="ctrl-row">
+                            <div class="ctrl-label"><label>文字倾角</label><span class="ctrl-val" id="val-b-rot">0°</span></div>
+                            <input type="range" id="param-b-rot" min="-45" max="45" step="1" value="0">
+                        </div>
+                        <div class="ctrl-row">
+                            <div class="ctrl-label"><label>字体粗细 (Weight)</label></div>
+                            <select id="param-b-weight">
+                                <option value="500">Medium 500</option>
+                                <option value="600">Semibold 600</option>
+                                <option value="700" selected>Bold 700</option>
+                                <option value="800">ExtraBold 800</option>
+                                <option value="900">Black 900</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="swatch-drop-zone" id="drop-b" onclick="document.getElementById('file-b').click()" style="margin-top: 6px;">
+                        <span id="lbl-b" style="font-size: 11px; color: #94a3b8;">或直接拖入整版平面设计稿图片</span>
+                        <input type="file" id="file-b" accept="image/*" style="display:none;">
+                    </div>
+                </div>
+
+                <!-- 面 A 与 面 C 纯色卡片 -->
+                <div class="grid-2">
+                    <div style="background: rgba(9, 12, 18, 0.6); border-radius: 8px; padding: 8px; border: 1px solid var(--border-color);">
+                        <div style="display:flex; justify-content:space-between; margin-bottom:6px;">
+                            <span style="color:#60a5fa; font-weight:700; font-size:11px;">面 A (0° 纯色)</span>
+                        </div>
+                        <div style="display:flex; gap:6px; margin-bottom:6px;">
+                            <input type="color" id="picker-a-bg" value="#90b5fe">
+                            <input type="color" id="picker-a-txt" value="#ffffff">
+                        </div>
+                        <input type="text" id="text-a-main" value="" placeholder="纯色无需文字" style="margin-bottom:6px;">
+                        <div class="swatch-drop-zone" id="drop-a" onclick="document.getElementById('file-a').click()">
+                            <span id="lbl-a" style="font-size: 10px; color:#94a3b8;">上传图稿</span>
+                            <input type="file" id="file-a" accept="image/*" style="display:none;">
+                        </div>
+                    </div>
+
+                    <div style="background: rgba(9, 12, 18, 0.6); border-radius: 8px; padding: 8px; border: 1px solid var(--border-color);">
+                        <div style="display:flex; justify-content:space-between; margin-bottom:6px;">
+                            <span style="color:#c084fc; font-weight:700; font-size:11px;">面 C (240° 纯色)</span>
+                        </div>
+                        <div style="display:flex; gap:6px; margin-bottom:6px;">
+                            <input type="color" id="picker-c-bg" value="#eeb3ff">
+                            <input type="color" id="picker-c-txt" value="#ffffff">
+                        </div>
+                        <input type="text" id="text-c-main" value="" placeholder="纯色无需文字" style="margin-bottom:6px;">
+                        <div class="swatch-drop-zone" id="drop-c" onclick="document.getElementById('file-c').click()">
+                            <span id="lbl-c" style="font-size: 10px; color:#94a3b8;">上传图稿</span>
+                            <input type="file" id="file-c" accept="image/*" style="display:none;">
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 04. 动力学波形与调度 -->
+            <div class="card">
+                <div class="card-header">
+                    <span>04 / 动力学与滚轮控制调度</span>
+                    <span style="font-size: 10px; color: var(--accent-cyan);">20 款精选 · 5 组</span>
+                </div>
+                <div class="ctrl-row">
+                    <div class="ctrl-label"><label>单向顺滑步进至目标面</label></div>
+                    <div class="grid-3">
+                        <button id="btn-face-0" onclick="goToTargetFace(0)">转向 面 A</button>
+                        <button class="active-face" id="btn-face-1" onclick="goToTargetFace(1)">转向 面 B</button>
+                        <button id="btn-face-2" onclick="goToTargetFace(2)">转向 面 C</button>
+                    </div>
+                </div>
+                <div class="ctrl-row">
+                    <div class="ctrl-label"><label>算法分组</label><span class="ctrl-val" id="algo-group-count">每组 4 款</span></div>
+                    <div class="algo-category-bar" id="algo-category-bar"></div>
+                </div>
+                <div class="grid-2">
+                    <div class="ctrl-row">
+                        <div class="ctrl-label"><label>视口滚轮交互模式</label></div>
+                        <select id="select-wheel-mode">
+                            <option value="algo" selected>滚轮切换：轮巡动力学算法</option>
+                            <option value="step">滚轮切换：翻转步进上一面/下一面</option>
+                        </select>
+                    </div>
+                    <div class="ctrl-row">
+                        <div class="ctrl-label"><label>当前算法</label></div>
+                        <select id="select-wave-pattern"></select>
+                    </div>
+                </div>
+                <div class="algo-meta" id="algo-meta">
+                    <div class="algo-meta-top">
+                        <span class="algo-meta-cat" id="algo-meta-cat">品牌展示</span>
+                        <span class="algo-meta-profile" id="algo-meta-profile">Silk / 丝滑</span>
+                    </div>
+                    <div class="algo-meta-desc" id="algo-meta-desc">算法说明</div>
+                </div>
+                <div class="grid-2">
+                    <div class="ctrl-row">
+                        <div class="ctrl-label"><label>传播时间跨度</label><span class="ctrl-val" id="val-spread">1.0×</span></div>
+                        <input type="range" id="param-spread" min="0.2" max="2.5" step="0.1" value="1.0">
+                    </div>
+                    <div class="ctrl-row">
+                        <div class="ctrl-label"><label>整体速度倍率</label><span class="ctrl-val" id="val-speed">1.4×</span></div>
+                        <input type="range" id="param-speed" min="0.4" max="3.0" step="0.1" value="1.4">
+                    </div>
+                </div>
+                <button class="btn-primary" id="btn-trigger-wave" style="width: 100%; margin-top: 8px;">
+                    执行当前算法 (Step Forward)
+                </button>
+            </div>
+
+            <!-- 05. 舒缓中性背景与微光调色 -->
+            <div class="card">
+                <div class="card-header">
+                    <span>05 / 舒缓中性背景与纯色微渐变光影</span>
+                    <span style="font-size: 10px; color: #a5f3fc;">微调调色台</span>
+                </div>
+                <div class="ctrl-row">
+                    <div class="ctrl-label"><label>中性灰度渐变底色预设</label></div>
+                    <div class="grid-4">
+                        <button class="preset-chip active" id="bg-btn-0" onclick="applyBgPreset(0)">白灰柔和</button>
+                        <button class="preset-chip" id="bg-btn-1" onclick="applyBgPreset(1)">冷调浅灰</button>
+                        <button class="preset-chip" id="bg-btn-2" onclick="applyBgPreset(2)">暖调浅灰</button>
+                        <button class="preset-chip" id="bg-btn-3" onclick="applyBgPreset(3)">雾面浅灰</button>
+                        <button class="preset-chip" id="bg-btn-4" onclick="applyBgPreset(4)">深空展墙</button>
+                    </div>
+                </div>
+                <div class="grid-2" style="margin-top: 6px;">
+                    <div style="display:flex; align-items:center; gap:8px;">
+                        <input type="color" id="picker-bg-start" value="#ffffff" title="渐变中心色">
+                        <span style="font-size:11px; color:#cbd5e1;">中心自然微光</span>
+                    </div>
+                    <div style="display:flex; align-items:center; gap:8px;">
+                        <input type="color" id="picker-bg-end" value="#4d4d4d" title="渐变边缘色">
+                        <span style="font-size:11px; color:#cbd5e1;">边缘中性深暗</span>
+                    </div>
+                </div>
+                <div class="grid-2" style="margin-top: 8px;">
+                    <div class="ctrl-row">
+                        <div class="ctrl-label"><label>纯色微渐变主光 (Key Light)</label><span class="ctrl-val" id="val-keylight">1.15</span></div>
+                        <input type="range" id="param-keylight" min="0.30" max="2.20" step="0.05" value="1.15">
+                    </div>
+                    <div class="ctrl-row">
+                        <div class="ctrl-label"><label>暗部漫反射柔光 (Fill)</label><span class="ctrl-val" id="val-fill">0.50</span></div>
+                        <input type="range" id="param-fill" min="0.10" max="1.00" step="0.05" value="0.50">
+                    </div>
+                </div>
+                <div class="grid-2">
+                    <div class="ctrl-row">
+                        <div class="ctrl-label"><label>倒圆角高光轮廓 (Rim)</label><span class="ctrl-val" id="val-rim">0.65</span></div>
+                        <input type="range" id="param-rim" min="0.10" max="1.50" step="0.05" value="0.65">
+                    </div>
+                    <div class="ctrl-row">
+                        <div class="ctrl-label"><label>全景曝光校准</label><span class="ctrl-val" id="val-exposure">0.85</span></div>
+                        <input type="range" id="param-exposure" min="0.30" max="1.80" step="0.05" value="0.85">
+                    </div>
+                </div>
+            </div>
+
+            <!-- 06. 视频智能定长录制 -->
+            <div class="card">
+                <div class="card-header">06 / 视频录制导出</div>
+                <div class="grid-2">
+                    <div class="ctrl-row">
+                        <div class="ctrl-label"><label>封装格式</label></div>
+                        <select id="export-format">
+                            <option value="mp4">MP4 (H.264 / AVC)</option>
+                            <option value="webm">WebM (VP9 高画质)</option>
+                        </select>
+                    </div>
+                    <div class="ctrl-row">
+                        <div class="ctrl-label"><label>压缩码率</label></div>
+                        <select id="export-bitrate">
+                            <option value="20000000">20 Mbps (超清展厅母带)</option>
+                            <option value="10000000" selected>10 Mbps (高清演示推荐)</option>
+                            <option value="4000000">4 Mbps (移动端轻量)</option>
+                        </select>
+                    </div>
+                </div>
+                <button class="btn-record" id="btn-export-video">
+                    <span id="rec-label">智能单周期自动录制并导出视频</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // =======================================================
+        // 1. 工程物理配置与全局参数 (默认锁定你提交的精准数值)
+        // =======================================================
+        const MM = 0.01;
+        let cfg = {
+            cols: 36,
+            rows: 16,
+            side: 70 * MM,
+            height: 60 * MM,
+            gap: 2 * MM,
+            radius: 2.5 * MM,
+            speed: 1.4,
+            spread: 1.0,
+            uvScale: 1.0,
+            roughness: 0.42,
+            currentFaceIndex: 1,
+            rotationStep: 1,
+            servoK: 36,
+            servoDamping: 12,
+            maxRpm: 45,
+            variation: 0.035,
+            exposure: 1.00,
+            keyLight: 1.02,
+            fillLight: 0.30,
+            rimLight: 0.18,
+            autoLoop: false,
+            wheelMode: 'algo'
+        };
+
+        let faceConfigs = {
+            A: { bgColor: '#90b5fe', textColor: '#ffffff', mainText: '', subText: '', imageTex: null, aspect: 2.0 },
+            B: {
+                bgColor: '#ffffff', textColor: '#1486ff',
+                mainText: 'JUMETA', subText: '',
+                fontSize: 220, tracking: 80,
+                posX: 50.0, posY: 50.0,
+                rotation: 0, weight: 700,
+                imageTex: null, aspect: 2.0
+            },
+            C: { bgColor: '#eeb3ff', textColor: '#ffffff', mainText: '', subText: '', imageTex: null, aspect: 2.0 }
+        };
+
+        const bgPresets = [
+            { name: "白灰柔和", start: "#ffffff", end: "#4d4d4d" },
+            { name: "冷调浅灰", start: "#f6fafd", end: "#bccbdf" },
+            { name: "暖调浅灰", start: "#fdfaf4", end: "#dccdb8" },
+            { name: "雾面浅灰", start: "#fbfcfe", end: "#cfd6e1" },
+            { name: "深空展墙", start: "#191b21", end: "#05060a" }
+        ];
+
+        // 4 套高阶纯色设计预设 (全新大地与中性冷暖调)
+        const fullPresets = [
+            {
+                name: "JUMETA 原生", cols: 36, rows: 16, side: 70, height: 60, gap: 2, radius: 2.5, bgIdx: 0,
+                faceA: { bgColor: '#90b5fe', textColor: '#ffffff', mainText: '', subText: '' },
+                faceB: { bgColor: '#ffffff', textColor: '#1486ff', mainText: 'JUMETA', subText: '', fontSize: 220, tracking: 80, posX: 50, posY: 50, rotation: 0, weight: 700 },
+                faceC: { bgColor: '#eeb3ff', textColor: '#ffffff', mainText: '', subText: '' }
+            },
+            {
+                name: "旷野鼠尾草", cols: 36, rows: 16, side: 70, height: 60, gap: 2, radius: 2.5, bgIdx: 2,
+                faceA: { bgColor: '#94a89a', textColor: '#ffffff', mainText: '', subText: '' },
+                faceB: { bgColor: '#ffffff', textColor: '#2d3e35', mainText: 'NORDIC', subText: '', fontSize: 235, tracking: 35, posX: 50, posY: 50, rotation: 0, weight: 700 },
+                faceC: { bgColor: '#d8d2c6', textColor: '#ffffff', mainText: '', subText: '' }
+            },
+            {
+                name: "暖日陶白", cols: 36, rows: 16, side: 70, height: 60, gap: 2, radius: 2.5, bgIdx: 2,
+                faceA: { bgColor: '#f2ece1', textColor: '#ffffff', mainText: '', subText: '' },
+                faceB: { bgColor: '#ffffff', textColor: '#8a5a44', mainText: 'MINIMAL', subText: '', fontSize: 235, tracking: 30, posX: 50, posY: 50, rotation: 0, weight: 700 },
+                faceC: { bgColor: '#b8a99a', textColor: '#ffffff', mainText: '', subText: '' }
+            },
+            {
+                name: "极地冰川灰", cols: 36, rows: 16, side: 70, height: 60, gap: 2, radius: 2.5, bgIdx: 1,
+                faceA: { bgColor: '#8ea8c3', textColor: '#ffffff', mainText: '', subText: '' },
+                faceB: { bgColor: '#ffffff', textColor: '#1e242e', mainText: 'BALANCE', subText: '', fontSize: 235, tracking: 32, posX: 50, posY: 50, rotation: 0, weight: 700 },
+                faceC: { bgColor: '#b5c4d4', textColor: '#ffffff', mainText: '', subText: '' }
+            }
+        ];
+
+        // =======================================================
+        // 20 套动力学编舞算法 V3 · Curated Library
+        // 不再只是“延时公式”：每套算法同时定义传播路径、上下方向逻辑、时间跨度与伺服质感
+        // =======================================================
+        const WAVE_PROFILES = {
+            silk:       { k: 0.88, d: 1.08, max: 0.92, kick: 0.00, settle: 1050 },
+            soft:       { k: 0.76, d: 1.12, max: 0.82, kick: 0.00, settle: 1180 },
+            crisp:      { k: 1.20, d: 1.04, max: 1.12, kick: 0.035, settle: 880 },
+            mechanical: { k: 1.34, d: 0.90, max: 1.22, kick: 0.075, settle: 940 },
+            elastic:    { k: 1.05, d: 0.62, max: 1.14, kick: 0.10, settle: 1380 },
+            impact:     { k: 1.42, d: 0.58, max: 1.30, kick: 0.16, settle: 1500 }
+        };
+
+        const WAVE_EASE = {
+            linear: t => t,
+            smooth: t => t * t * (3 - 2 * t),
+            soft: t => Math.sqrt(Math.max(0, t)),
+            focus: t => Math.pow(Math.max(0, t), 1.35),
+            snap: t => Math.pow(Math.max(0, t), 0.78)
+        };
+
+        function clamp01(v) { return Math.max(0, Math.min(1, v)); }
+        function fract(v) { return v - Math.floor(v); }
+        function hash2(c, r, seed = 0) {
+            return fract(Math.sin(c * 127.1 + r * 311.7 + seed * 74.7) * 43758.5453123);
+        }
+        function wrap01(v) { return fract(v + 1000); }
+
+        function makeWaveContext(p, direction) {
+            const cx = (cfg.cols - 1) / 2;
+            const cy = (cfg.rows - 1) / 2;
+            const ux = cfg.cols > 1 ? p.col / (cfg.cols - 1) : 0.5;
+            const uy = cfg.rows > 1 ? p.row / (cfg.rows - 1) : 0.5;
+            const x = ux * 2 - 1;
+            const y = uy * 2 - 1;
+
+            // 用真实物理节距计算径向距离，避免 36×16 宽屏矩阵把“圆”拉成椭圆
+            const pitchX = cfg.side + cfg.gap;
+            const pitchY = cfg.height + (4 * MM);
+            const px = (p.col - cx) * pitchX;
+            const py = (p.row - cy) * pitchY;
+            const maxR = Math.hypot(Math.max(cx, 0.5) * pitchX, Math.max(cy, 0.5) * pitchY) || 1;
+            const d = clamp01(Math.hypot(px, py) / maxR);
+            const theta = Math.atan2(py, px);
+            const angle01 = wrap01((theta + Math.PI) / (Math.PI * 2));
+            const manhattan = clamp01((Math.abs(px) + Math.abs(py)) /
+                ((Math.max(cx, 0.5) * pitchX) + (Math.max(cy, 0.5) * pitchY)));
+
+            return {
+                c: p.col, r: p.row, cx, cy,
+                ux, uy, x, y, px, py, d, theta, angle01, manhattan,
+                dir: direction >= 0 ? 1 : -1,
+                h: hash2(p.col, p.row, 7),
+                h2: hash2(p.col, p.row, 19)
+            };
+        }
+
+        const WAVE_CATEGORIES = [
+            { id: 'brand', label: '品牌展示' },
+            { id: 'tech', label: '科技感' },
+            { id: 'soft', label: '柔和艺术' },
+            { id: 'impact', label: '强冲击' },
+            { id: 'mechanical', label: '机械秩序' }
+        ];
+
+        // 精选版：删除重复度高的菱形 / 对角刀锋 / V 字 / 交织行 / 交织列，
+        // 用光圈聚焦、轨道干涉、极光流场、十字交火、模块接力等更有独立视觉语言的算法补位。
+        const wavePatterns = [
+            // ── 品牌展示 ──
+            {
+                id: 0, category: 'brand', name: "01. 中央帷幕开合 (Hero Curtain)", profile: 'silk', span: 0.80, ease: 'smooth',
+                desc: "中心缝向两侧揭幕；逆向从两侧闭合。适合 Logo、文字与主视觉切换。",
+                delay: q => q.dir > 0 ? Math.abs(q.x) : 1 - Math.abs(q.x),
+                motion: q => ({ k: 0.96 + (1 - Math.abs(q.x)) * 0.08, d: 1.03, max: 1.0, kick: 0.0 })
+            },
+            {
+                id: 1, category: 'brand', name: "02. 光圈聚焦显影 (Aperture Focus)", profile: 'silk', span: 0.94, ease: 'focus',
+                desc: "超椭圆光圈从中心柔和扩张；逆向像镜头收光圈一样聚焦回中心。",
+                delay: q => {
+                    const aperture = Math.pow(Math.pow(Math.abs(q.x), 3.2) + Math.pow(Math.abs(q.y), 3.2), 1 / 3.2);
+                    return q.dir > 0 ? aperture : 1 - aperture;
+                },
+                motion: q => ({ k: 0.90 + q.d * 0.10, d: 1.08, max: 0.92 + q.d * 0.08, kick: 0.0 })
+            },
+            {
+                id: 2, category: 'brand', name: "03. 舞台追光扫幕 (Spotlight Sweep)", profile: 'crisp', span: 0.86, ease: 'smooth',
+                desc: "略带弧度的追光横扫整面，不是死板直线，更像展陈灯光扫过画面。",
+                delay: q => {
+                    const curve = q.ux + 0.13 * Math.sin((q.uy - 0.5) * Math.PI * 1.6);
+                    return q.dir > 0 ? curve : 1 - curve;
+                },
+                motion: q => ({ k: 1.02 + (1 - Math.abs(q.y)) * 0.10, d: 1.0, max: 1.04, kick: 0.025 })
+            },
+            {
+                id: 3, category: 'brand', name: "04. 四角聚焦 / 中心绽放 (Corner Focus)", profile: 'soft', span: 1.00, ease: 'smooth',
+                desc: "顺向由四角向中心聚焦；逆向由中心均匀绽放，适合品牌收束与开场。",
+                delay: q => {
+                    const corner = Math.min(
+                        Math.hypot(q.ux, q.uy), Math.hypot(1 - q.ux, q.uy),
+                        Math.hypot(q.ux, 1 - q.uy), Math.hypot(1 - q.ux, 1 - q.uy)
+                    ) / Math.SQRT1_2;
+                    return q.dir > 0 ? corner : q.d;
+                },
+                motion: q => ({ k: 0.92 + (1 - q.d) * 0.14, d: 1.06, max: 0.94 + q.d * 0.08, kick: 0.01 })
+            },
+
+            // ── 科技感 ──
+            {
+                id: 4, category: 'tech', name: "05. 阿基米德螺旋涡流 (Spiral Vortex)", profile: 'silk', span: 1.16, ease: 'smooth',
+                desc: "半径与极角耦合成连续螺旋臂；上下滚动切换旋向，而不是简单倒放。",
+                delay: q => wrap01(q.d * 0.84 + q.angle01 * q.dir * 0.98),
+                motion: q => ({ k: 0.92 + q.d * 0.12, d: 1.0, max: 0.96 + (1 - q.d) * 0.08, kick: 0.018 })
+            },
+            {
+                id: 5, category: 'tech', name: "06. 360° 雷达扇扫 (Radar Sweep)", profile: 'crisp', span: 1.10, ease: 'linear',
+                desc: "按真实极角连续旋扫；上下滚动对应顺时针 / 逆时针，并保留轻微径向相位。",
+                delay: q => wrap01((q.dir > 0 ? q.angle01 : 1 - q.angle01) + q.d * 0.04),
+                motion: q => ({ k: 1.08, d: 1.02, max: 1.10 - q.d * 0.06, kick: 0.035 })
+            },
+            {
+                id: 6, category: 'tech', name: "07. 数字雨列阵 (Digital Rain)", profile: 'mechanical', span: 1.00, ease: 'focus',
+                desc: "每列独立相位形成程序化下落；逆向时整体反向上升，保持数字矩阵感。",
+                delay: q => {
+                    const columnPhase = hash2(q.c, 0, q.dir > 0 ? 101 : 151) * 0.40;
+                    const fall = q.dir > 0 ? q.uy : 1 - q.uy;
+                    return columnPhase + fall * 0.80;
+                },
+                motion: q => ({ k: 1.02 + q.h * 0.18, d: 0.94, max: 1.0 + q.h2 * 0.14, kick: 0.045 + q.h * 0.025 })
+            },
+            {
+                id: 7, category: 'tech', name: "08. 双轨道干涉 (Orbital Interference)", profile: 'elastic', span: 1.18, ease: 'smooth',
+                desc: "两个偏心轨道源产生干涉条带，波前不断弯曲交叉，科技感明显且不规则。",
+                delay: q => {
+                    const d1 = Math.hypot(q.ux - 0.30, q.uy - 0.42);
+                    const d2 = Math.hypot(q.ux - 0.72, q.uy - 0.58);
+                    const interference = 0.5 + 0.5 * Math.sin((d1 - d2) * Math.PI * 9.0 + q.dir * 0.65);
+                    return Math.min(d1, d2) * 0.72 + interference * 0.28;
+                },
+                motion: q => ({ k: 0.96 + (1 - q.d) * 0.16, d: 0.80 + q.d * 0.16, max: 1.04, kick: 0.055 * (1 - q.d) })
+            },
+
+            // ── 柔和艺术 ──
+            {
+                id: 8, category: 'soft', name: "09. 真圆同心涟漪 (True Radial Ripple)", profile: 'silk', span: 0.96, ease: 'smooth',
+                desc: "使用真实物理节距计算圆波，不受宽屏矩阵比例拉伸。",
+                delay: q => q.dir > 0 ? q.d : 1 - q.d,
+                motion: q => ({ k: 0.88 + q.d * 0.10, d: 1.10, max: 0.92 + q.d * 0.08, kick: 0.0 })
+            },
+            {
+                id: 9, category: 'soft', name: "10. 丝带正弦穿行 (Sine Ribbon)", profile: 'elastic', span: 1.06, ease: 'smooth',
+                desc: "连续波带横向穿行，在行列之间形成柔和的丝绸式错峰翻转。",
+                delay: q => {
+                    const travel = q.dir > 0 ? q.ux : 1 - q.ux;
+                    const ribbon = 0.5 + 0.5 * Math.sin((q.ux * 2.35 + q.y * 0.72 * q.dir) * Math.PI * 2);
+                    return travel * 0.74 + ribbon * 0.26;
+                },
+                motion: q => ({ k: 0.92 + (0.5 + 0.5 * Math.sin(q.y * Math.PI)) * 0.14, d: 0.80, max: 1.02, kick: 0.05 })
+            },
+            {
+                id: 10, category: 'soft', name: "11. 多源雨滴涟漪 (Multi-drop Ripples)", profile: 'soft', span: 1.30, ease: 'smooth',
+                desc: "五个雨滴源分时落下并互相叠加，形成多中心但仍然有秩序的柔和扩散。",
+                delay: q => {
+                    const sources = q.dir > 0 ? [
+                        [0.18, 0.22, 0.00], [0.73, 0.18, 0.16], [0.46, 0.58, 0.28],
+                        [0.86, 0.72, 0.38], [0.24, 0.82, 0.50]
+                    ] : [
+                        [0.76, 0.80, 0.00], [0.34, 0.76, 0.14], [0.62, 0.42, 0.27],
+                        [0.14, 0.30, 0.39], [0.82, 0.16, 0.51]
+                    ];
+                    let best = Infinity;
+                    for (const [sx, sy, t0] of sources) {
+                        const dd = Math.hypot(q.ux - sx, q.uy - sy);
+                        best = Math.min(best, t0 + dd * 0.66);
+                    }
+                    return best;
+                },
+                motion: q => ({ k: 0.82 + q.h * 0.10, d: 1.12, max: 0.86 + q.h2 * 0.08, kick: 0.0 })
+            },
+            {
+                id: 11, category: 'soft', name: "12. 极光流场漂移 (Aurora Flow)", profile: 'soft', span: 1.22, ease: 'smooth',
+                desc: "多层低频正弦叠加成连续流场，像极光或风场在矩阵表面缓慢漂移。",
+                delay: q => {
+                    const flow = 0.50
+                        + 0.20 * Math.sin(q.x * Math.PI * 1.7 + q.dir * q.y * 1.2)
+                        + 0.17 * Math.cos(q.y * Math.PI * 2.1 - q.dir * q.x * 0.9)
+                        + 0.10 * Math.sin((q.x + q.y) * Math.PI * 1.3);
+                    const drift = (q.dir > 0 ? q.ux : 1 - q.ux) * 0.36;
+                    return flow * 0.64 + drift;
+                },
+                motion: q => ({ k: 0.78 + (1 - q.d) * 0.16, d: 1.14 - q.h * 0.08, max: 0.84 + q.h2 * 0.10, kick: 0.0 })
+            },
+
+            // ── 强冲击 ──
+            {
+                id: 12, category: 'impact', name: "13. 双环冲击回声 (Shockwave Echo)", profile: 'impact', span: 1.12, ease: 'smooth',
+                desc: "中心第一圈冲击后带出第二圈回声，形成清晰的两段式爆发。",
+                delay: q => {
+                    const echo = 0.10 * (0.5 + 0.5 * Math.sin(q.d * Math.PI * 6));
+                    const v = q.d * 0.90 + echo;
+                    return q.dir > 0 ? v : 1 - v;
+                },
+                motion: q => ({ k: 1.06 + (1 - q.d) * 0.22, d: 0.86 - (1 - q.d) * 0.12, max: 1.06 + (1 - q.d) * 0.18, kick: 0.10 + (1 - q.d) * 0.08 })
+            },
+            {
+                id: 13, category: 'impact', name: "14. 双搏心跳扩张 (Double Heartbeat)", profile: 'elastic', span: 1.10, ease: 'focus',
+                desc: "双段脉冲让中心先快速收紧，再带出第二次扩张，节奏比普通径向波更有生命感。",
+                delay: q => {
+                    const band = q.d < 0.34 ? q.d * 0.76
+                        : q.d < 0.63 ? 0.28 + (q.d - 0.34) * 0.58
+                        : 0.55 + (q.d - 0.63) * 0.98;
+                    return q.dir > 0 ? band : 1 - band;
+                },
+                motion: q => ({ k: 1.02 + (1 - q.d) * 0.20, d: 0.72 + q.d * 0.10, max: 1.10, kick: 0.075 + (1 - q.d) * 0.07 })
+            },
+            {
+                id: 14, category: 'impact', name: "15. 十字交火爆发 (Crossfire Burst)", profile: 'impact', span: 0.96, ease: 'snap',
+                desc: "水平与垂直轴同时点火，十字波前向四象限扩散，比普通中心扩散更锐利。",
+                delay: q => {
+                    const cross = Math.min(Math.abs(q.x), Math.abs(q.y));
+                    const diagonalEnergy = Math.max(Math.abs(q.x), Math.abs(q.y)) * 0.32;
+                    const v = cross * 0.68 + diagonalEnergy;
+                    return q.dir > 0 ? v : 1 - v;
+                },
+                motion: q => ({ k: 1.14 + (1 - Math.min(Math.abs(q.x), Math.abs(q.y))) * 0.18, d: 0.80, max: 1.16, kick: 0.12 })
+            },
+            {
+                id: 15, category: 'impact', name: "16. 闪电裂变推进 (Lightning Fracture)", profile: 'impact', span: 1.02, ease: 'snap',
+                desc: "程序化折线裂缝先贯穿画面，再从裂缝向两侧快速裂变扩散。",
+                delay: q => {
+                    const crackX = 0.10 * Math.sin(q.uy * Math.PI * 5.0) + 0.055 * Math.sin(q.uy * Math.PI * 11.0 + 0.8);
+                    const distToCrack = Math.abs((q.ux - 0.5) - crackX);
+                    const travel = q.dir > 0 ? q.uy : 1 - q.uy;
+                    return travel * 0.42 + distToCrack * 0.92;
+                },
+                motion: q => ({ k: 1.10 + q.h * 0.20, d: 0.74 + q.h2 * 0.10, max: 1.12 + q.h * 0.18, kick: 0.12 + q.h2 * 0.08 })
+            },
+
+            // ── 机械秩序 ──
+            {
+                id: 16, category: 'mechanical', name: "17. 横向光栅扫描 (Precision Scan)", profile: 'crisp', span: 0.70, ease: 'linear',
+                desc: "保留最有用的基础扫描：左→右 / 右→左，作为机械装置的基准动作。",
+                delay: q => q.dir > 0 ? q.ux : 1 - q.ux,
+                motion: q => ({ k: 1.12, d: 1.02, max: 1.08, kick: 0.025 })
+            },
+            {
+                id: 17, category: 'mechanical', name: "18. 单线蛇形寻址 (Serpentine Trace)", profile: 'mechanical', span: 1.38, ease: 'linear',
+                desc: "逐格蛇形寻址，完整体现矩阵控制系统的单线扫描逻辑。",
+                delay: q => {
+                    const idx = (q.r % 2 === 0)
+                        ? q.r * cfg.cols + q.c
+                        : q.r * cfg.cols + (cfg.cols - 1 - q.c);
+                    const t = idx / Math.max(1, cfg.cols * cfg.rows - 1);
+                    return q.dir > 0 ? t : 1 - t;
+                },
+                motion: q => ({ k: 1.12 + q.h * 0.10, d: 0.90, max: 1.08 + q.h2 * 0.08, kick: 0.055 })
+            },
+            {
+                id: 18, category: 'mechanical', name: "19. 模块接力推进 (Block Relay)", profile: 'mechanical', span: 1.04, ease: 'snap',
+                desc: "将矩阵切成 4×4 左右的逻辑模块；块与块接力，块内部再做微扫描。",
+                delay: q => {
+                    const bx = Math.floor(q.c / 4);
+                    const by = Math.floor(q.r / 4);
+                    const blocksX = Math.ceil(cfg.cols / 4);
+                    const blockIndex = by * blocksX + (by % 2 === 0 ? bx : (blocksX - 1 - bx));
+                    const blockT = blockIndex / Math.max(1, Math.ceil(cfg.rows / 4) * blocksX - 1);
+                    const localT = ((q.c % 4) + (q.r % 4) * 0.45) / 4.8;
+                    const v = blockT * 0.80 + localT * 0.20;
+                    return q.dir > 0 ? v : 1 - v;
+                },
+                motion: q => ({ k: 1.06 + ((q.c % 4) / 3) * 0.14, d: 0.92, max: 1.08, kick: 0.06 })
+            },
+            {
+                id: 19, category: 'mechanical', name: "20. 蓝噪机械散点 (Blue-noise Scatter)", profile: 'mechanical', span: 0.84, ease: 'snap',
+                desc: "稳定可复现的空间散点，没有旧式随机算法常见的条纹和大块聚团。",
+                delay: q => q.dir > 0 ? hash2(q.c, q.r, 31) : hash2(q.c, q.r, 67),
+                motion: q => ({ k: 0.96 + q.h * 0.30, d: 0.88 + q.h2 * 0.12, max: 0.98 + q.h2 * 0.24, kick: 0.045 + q.h * 0.07 })
+            }
+        ];
+
+        let currentWaveIndex = 0;
+        let prisms = [];
+        let prismMaterials = { A: null, B: null, C: null };
+
+        const selectWave = document.getElementById('select-wave-pattern');
+        const PROFILE_LABELS = {
+            silk: 'Silk / 丝滑', soft: 'Soft / 柔和', crisp: 'Crisp / 利落',
+            mechanical: 'Mechanical / 机械', elastic: 'Elastic / 弹性', impact: 'Impact / 冲击'
+        };
+
+        function buildWaveSelector() {
+            selectWave.innerHTML = '';
+            WAVE_CATEGORIES.forEach(cat => {
+                const group = document.createElement('optgroup');
+                group.label = `${cat.label} · ${wavePatterns.filter(p => p.category === cat.id).length} 款`;
+                wavePatterns.forEach((pat, i) => {
+                    if (pat.category !== cat.id) return;
+                    const opt = document.createElement('option');
+                    opt.value = i;
+                    opt.textContent = pat.name;
+                    group.appendChild(opt);
+                });
+                selectWave.appendChild(group);
+            });
+        }
+
+        function updateAlgorithmMeta() {
+            const p = wavePatterns[currentWaveIndex];
+            if (!p) return;
+            const cat = WAVE_CATEGORIES.find(c => c.id === p.category);
+            document.getElementById('algo-meta-cat').textContent = cat ? cat.label : p.category;
+            document.getElementById('algo-meta-profile').textContent = PROFILE_LABELS[p.profile] || p.profile;
+            document.getElementById('algo-meta-desc').textContent = p.desc;
+            document.querySelectorAll('.algo-cat-btn').forEach(btn => {
+                btn.classList.toggle('active', btn.dataset.category === p.category);
+            });
+        }
+
+        function selectFirstInCategory(categoryId, preview = true) {
+            const idx = wavePatterns.findIndex(p => p.category === categoryId);
+            if (idx < 0) return;
+            currentWaveIndex = idx;
+            selectWave.value = idx;
+            updateAlgorithmMeta();
+            if (preview && prisms.length) stepNext(1);
+        }
+
+        function buildAlgorithmCategoryBar() {
+            const bar = document.getElementById('algo-category-bar');
+            bar.innerHTML = '';
+            WAVE_CATEGORIES.forEach(cat => {
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'algo-cat-btn';
+                btn.dataset.category = cat.id;
+                btn.textContent = cat.label;
+                btn.addEventListener('click', () => selectFirstInCategory(cat.id, false));
+                bar.appendChild(btn);
+            });
+        }
+
+        buildWaveSelector();
+        buildAlgorithmCategoryBar();
+        selectWave.value = currentWaveIndex;
+        updateAlgorithmMeta();
+
+        // =======================================================
+        // 2. WebGL 场景与渲染初始化
+        // =======================================================
+        const container = document.getElementById('canvas-container');
+        const scene = new THREE.Scene();
+
+        const initWidth = container.clientWidth || (window.innerWidth - 480) || 1200;
+        const initHeight = container.clientHeight || window.innerHeight || 800;
+
+        const camera = new THREE.PerspectiveCamera(38, initWidth / initHeight, 0.1, 2000);
+        camera.position.set(0, 0, 50);
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true, powerPreference: "high-performance" });
+        renderer.setSize(initWidth, initHeight);
+        // 画质：内部像素比至少 2x —— 1x 屏等效 2×2 超采样，棱柱细缝不再有摩尔纹/锯齿
+        const QUALITY_PR = Math.min(Math.max(window.devicePixelRatio || 1, 2.0), 2.0);
+        renderer.setPixelRatio(QUALITY_PR);
+        // 各向异性滤波上限：棱柱侧面/顶面在斜视角下不再发虚
+        const MAX_ANISO = (renderer.capabilities && renderer.capabilities.getMaxAnisotropy)
+            ? renderer.capabilities.getMaxAnisotropy() : 1;
+        renderer.outputEncoding = THREE.sRGBEncoding;
+        renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        renderer.toneMappingExposure = cfg.exposure;
+        container.appendChild(renderer.domElement);
+
+        const controls = new THREE.OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true;
+        controls.dampingFactor = 0.06;
+        controls.enableZoom = false;
+
+        const ambientLight = new THREE.AmbientLight(0xffffff, 0.35);
+        scene.add(ambientLight);
+
+        const keyLight = new THREE.DirectionalLight(0xfff8f0, cfg.keyLight);
+        keyLight.position.set(18, 24, 30);
+        scene.add(keyLight);
+
+        const fillLight = new THREE.DirectionalLight(0xa5c4f5, cfg.fillLight);
+        fillLight.position.set(-22, -12, 16);
+        scene.add(fillLight);
+
+        const rimLight = new THREE.DirectionalLight(0xffffff, cfg.rimLight);
+        rimLight.position.set(0, 28, -18);
+        scene.add(rimLight);
+
+        // =======================================================
+        // 3. 纯色印刷材质与物理缝隙网格映射排版
+        // =======================================================
+        function drawTrackedText(ctx, text, x, y, fontSize, tracking, color, weight = 700, rotationDeg = 0) {
+            const chars = Array.from(text || '');
+            if (!chars.length) return;
+            ctx.save();
+            ctx.translate(x, y);
+            ctx.rotate((rotationDeg || 0) * Math.PI / 180);
+            ctx.font = `${weight} ${fontSize}px -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, sans-serif`;
+            ctx.textBaseline = 'middle';
+            ctx.textAlign = 'left';
+            ctx.fillStyle = color;
+            const widths = chars.map(ch => ctx.measureText(ch).width);
+            const total = widths.reduce((a, b) => a + b, 0) + Math.max(0, chars.length - 1) * tracking;
+            let cursor = -total / 2;
+            chars.forEach((ch, i) => {
+                ctx.fillText(ch, cursor, 0);
+                cursor += widths[i] + tracking;
+            });
+            ctx.restore();
+        }
+
+        // 绘制带物理缝隙网格投影的 2D 预览画布
+        function updateTextLayoutPreview() {
+            const canvas = document.getElementById('text-layout-preview');
+            if (!canvas) return;
+            const ctx = canvas.getContext('2d');
+            const f = faceConfigs.B;
+            const w = canvas.width, h = canvas.height;
+
+            ctx.clearRect(0, 0, w, h);
+            ctx.fillStyle = f.bgColor;
+            ctx.fillRect(0, 0, w, h);
+
+            // 绘制 36 列 × 16 行真实物理接缝虚线
+            ctx.save();
+            ctx.strokeStyle = 'rgba(59, 130, 246, 0.18)';
+            ctx.lineWidth = 1;
+            ctx.setLineDash([2, 3]);
+
+            const colStep = w / cfg.cols;
+            for (let c = 1; c < cfg.cols; c++) {
+                ctx.beginPath();
+                ctx.moveTo(c * colStep, 0);
+                ctx.lineTo(c * colStep, h);
+                ctx.stroke();
+            }
+
+            const rowStep = h / cfg.rows;
+            for (let r = 1; r < cfg.rows; r++) {
+                ctx.beginPath();
+                ctx.moveTo(0, r * rowStep);
+                ctx.lineTo(w, r * rowStep);
+                ctx.stroke();
+            }
+            ctx.restore();
+
+            // 中心十字定位线
+            ctx.strokeStyle = 'rgba(148, 163, 184, 0.28)';
+            ctx.lineWidth = 1;
+            ctx.beginPath(); ctx.moveTo(w / 2, 0); ctx.lineTo(w / 2, h); ctx.stroke();
+            ctx.beginPath(); ctx.moveTo(0, h / 2); ctx.lineTo(w, h / 2); ctx.stroke();
+
+            const scaleRatio = h / 1024;
+            const posX = w * (f.posX / 100);
+            const posY = h * (f.posY / 100);
+
+            drawTrackedText(ctx, (f.mainText || '').toUpperCase(), posX, posY, f.fontSize * scaleRatio, f.tracking * scaleRatio, f.textColor, f.weight, f.rotation);
+
+            if (f.subText && f.subText.trim()) {
+                const subSize = Math.max(18, Math.floor(f.fontSize * 0.26)) * scaleRatio;
+                drawTrackedText(ctx, f.subText.toUpperCase(), posX, posY + (f.fontSize * 0.52 * scaleRatio), subSize, 8 * scaleRatio, f.textColor, 600, f.rotation);
+            }
+        }
+
+        // 核心进化：物理叶片缝隙吸附算法 (Snap to Seams & Centers)
+        function snapTextToPhysicalGrid() {
+            const txt = (faceConfigs.B.mainText || '').trim();
+            if (!txt) return;
+
+            // 1. 垂直高度锁入中间双行或单行的物理正中心 (Rows=16 时，第 8 行与第 9 行中央缝隙或中心)
+            faceConfigs.B.posY = 50.0;
+
+            // 2. 水平吸附至列缝隙对称中心
+            faceConfigs.B.posX = 50.0;
+            faceConfigs.B.rotation = 0;
+
+            // 3. 计算字间距，使每个字母严格对齐到固定列宽模数 (每 N 列一个字)
+            const chars = Array.from(txt.toUpperCase());
+            const numChars = chars.length;
+
+            if (numChars > 1) {
+                // 在 2048px 画布基准下计算
+                const canvasW = 2048;
+                const colWidthPx = canvasW / cfg.cols; // 每列宽度约 56.88px
+
+                // 计算适合每个字母跨越列数的模数 (例如 36 列排 6 个字，每字跨越 5 列，留空 1 列)
+                const spanCols = Math.max(2, Math.floor(cfg.cols / (numChars + 1)));
+                const charPitchPx = spanCols * colWidthPx;
+
+                const measureCanvas = document.createElement('canvas');
+                const mCtx = measureCanvas.getContext('2d');
+                mCtx.font = `${faceConfigs.B.weight || 700} ${faceConfigs.B.fontSize}px sans-serif`;
+
+                let totalRawWidth = 0;
+                chars.forEach(ch => { totalRawWidth += mCtx.measureText(ch).width; });
+                const avgCharWidth = totalRawWidth / numChars;
+
+                // 求解最佳 tracking，使得字符步进正好等于物理列模数
+                const optimalTracking = Math.max(0, Math.round(charPitchPx - avgCharWidth));
+                faceConfigs.B.tracking = optimalTracking;
+                document.getElementById('param-b-track').value = optimalTracking;
+                document.getElementById('val-b-track').textContent = `${optimalTracking}px`;
+            }
+
+            document.getElementById('param-b-rot').value = 0;
+            document.getElementById('val-b-rot').textContent = '0°';
+
+            refreshFaceB();
+            showToast('已精准吸附对齐至 36 列叶片物理缝隙模数！');
+        }
+
+        // 一键水平垂直绝对居中
+        function alignTextToCenter() {
+            faceConfigs.B.posX = 50.0;
+            faceConfigs.B.posY = 50.0;
+            refreshFaceB();
+            showToast('已垂直水平绝对居中');
+        }
+
+        // 一键字号自适应
+        function autoFitTextFontSize() {
+            const txt = (faceConfigs.B.mainText || '').trim();
+            if (!txt) return;
+
+            const canvas = document.createElement('canvas');
+            canvas.width = 2048; canvas.height = 1024;
+            const ctx = canvas.getContext('2d');
+            const targetWidth = 2048 * 0.82;
+
+            let low = 40, high = 480, optimal = 235;
+            while (low <= high) {
+                const mid = Math.floor((low + high) / 2);
+                ctx.font = `${faceConfigs.B.weight || 700} ${mid}px sans-serif`;
+                const chars = Array.from(txt.toUpperCase());
+                const charWidths = chars.map(c => ctx.measureText(c).width);
+                const totalW = charWidths.reduce((a, b) => a + b, 0) + Math.max(0, chars.length - 1) * (faceConfigs.B.tracking || 0);
+
+                if (totalW <= targetWidth) {
+                    optimal = mid;
+                    low = mid + 5;
+                } else {
+                    high = mid - 5;
+                }
+            }
+
+            faceConfigs.B.fontSize = optimal;
+            document.getElementById('param-b-fsize').value = optimal;
+            document.getElementById('val-b-fsize').textContent = `${optimal}px`;
+            refreshFaceB();
+            showToast(`字号已自适应优化为: ${optimal}px`);
+        }
+
+        function showToast(msg) {
+            const toast = document.getElementById('wheel-toast');
+            toast.textContent = msg;
+            toast.classList.add('show');
+            clearTimeout(window.__toastTimer);
+            window.__toastTimer = setTimeout(() => toast.classList.remove('show'), 1200);
+        }
+
+        function generateFaceTexture(faceKey) {
+            const f = faceConfigs[faceKey];
+            if (f.imageTex) return { tex: f.imageTex, aspect: f.aspect };
+
+            const canvas = document.createElement('canvas');
+            canvas.width = 2048; canvas.height = 1024;
+            const ctx = canvas.getContext('2d');
+
+            ctx.fillStyle = f.bgColor;
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            if (faceKey === 'B') {
+                const posX = canvas.width * (f.posX / 100);
+                const posY = canvas.height * (f.posY / 100);
+
+                if (f.mainText && f.mainText.trim()) {
+                    drawTrackedText(ctx, f.mainText.toUpperCase(), posX, posY, f.fontSize, f.tracking, f.textColor, f.weight, f.rotation);
+                }
+                if (f.subText && f.subText.trim()) {
+                    const subSize = Math.max(24, Math.floor(f.fontSize * 0.26));
+                    drawTrackedText(ctx, f.subText.toUpperCase(), posX, posY + (f.fontSize * 0.52), subSize, 8, f.textColor, 600, f.rotation);
+                }
+            } else {
+                if (f.mainText && f.mainText.trim()) {
+                    drawTrackedText(ctx, f.mainText.toUpperCase(), canvas.width / 2, canvas.height / 2, 160, 12, f.textColor, 900, 0);
+                }
+            }
+
+            const tex = new THREE.CanvasTexture(canvas);
+            tex.encoding = THREE.sRGBEncoding;
+            tex.anisotropy = MAX_ANISO;
+            return { tex, aspect: 2.0 };
+        }
+
+        function replaceMaterialMap(faceKey) {
+            const mat = prismMaterials[faceKey];
+            if (!mat) { rebuildPrismMatrix(false); return; }
+            const oldMap = mat.map;
+            const texObj = generateFaceTexture(faceKey);
+            mat.map = texObj.tex;
+            mat.needsUpdate = true;
+            if (oldMap && oldMap !== faceConfigs[faceKey].imageTex && oldMap.dispose) oldMap.dispose();
+        }
+
+        const capMaterial = new THREE.MeshStandardMaterial({ color: 0x0b0d11, metalness: 0.0, roughness: 0.95 });
+
+        // =======================================================
+        // 4. 正三棱柱真圆角几何体
+        // =======================================================
+        const matrixGroup = new THREE.Group();
+        scene.add(matrixGroup);
+
+        function createRoundedTriPrismGeometry(s, h, rVal, col, row, totalCols, totalRows, aspectA, aspectB, aspectC) {
+            const maxR = (s / (2 * Math.sqrt(3))) * 0.95;
+            const r = Math.max(0, Math.min(rVal, maxR));
+
+            const rin = s / (2 * Math.sqrt(3));
+            const halfH = (h || (60 * MM)) / 2;
+            const M = r > 0.0001 ? 5 : 0;
+
+            const ptsA = [], normsA = [];
+            if (M === 0) {
+                ptsA.push({ x: -s / 2, z: rin }); normsA.push({ x: 0, z: 1 });
+                ptsA.push({ x: s / 2, z: rin }); normsA.push({ x: 0, z: 1 });
+            } else {
+                const center3 = { x: -s / 2 + r * Math.sqrt(3), z: rin - r };
+                const center1 = { x:  s / 2 - r * Math.sqrt(3), z: rin - r };
+
+                for (let i = 0; i <= M; i++) {
+                    const theta = (5 * Math.PI / 6) - (i / M) * (Math.PI / 3);
+                    ptsA.push({ x: center3.x + r * Math.cos(theta), z: center3.z + r * Math.sin(theta) });
+                    normsA.push({ x: Math.cos(theta), z: Math.sin(theta) });
+                }
+                for (let i = 0; i <= M; i++) {
+                    const theta = (Math.PI / 2) - (i / M) * (Math.PI / 3);
+                    ptsA.push({ x: center1.x + r * Math.cos(theta), z: center1.z + r * Math.sin(theta) });
+                    normsA.push({ x: Math.cos(theta), z: Math.sin(theta) });
+                }
+            }
+
+            const distsA = [0];
+            for (let i = 1; i < ptsA.length; i++) distsA.push(distsA[i - 1] + Math.hypot(ptsA[i].x - ptsA[i - 1].x, ptsA[i].z - ptsA[i - 1].z));
+            const totalArcLength = Math.max(0.001, distsA[distsA.length - 1]);
+
+            function rotatePoints(pts, norms, angleRad) {
+                const cosA = Math.cos(angleRad), sinA = Math.sin(angleRad);
+                const resPts = [], resNorms = [];
+                for (let i = 0; i < pts.length; i++) {
+                    resPts.push({ x: pts[i].x * cosA - pts[i].z * sinA, z: pts[i].x * sinA + pts[i].z * cosA });
+                    resNorms.push({ x: norms[i].x * cosA - norms[i].z * sinA, z: norms[i].x * sinA + norms[i].z * cosA });
+                }
+                return { pts: resPts, norms: resNorms };
+            }
+
+            const faceBProfile = rotatePoints(ptsA, normsA, -2 * Math.PI / 3);
+            const faceCProfile = rotatePoints(ptsA, normsA, -4 * Math.PI / 3);
+
+            const positions = [], normals = [], uvs = [];
+            const matrixAspect = (totalCols * s) / Math.max(0.001, totalRows * (h || (60 * MM)));
+
+            function getUV(uNorm, vNorm, imgAspect) {
+                let u = uNorm, v = vNorm;
+                if (imgAspect) {
+                    if (imgAspect > matrixAspect) {
+                        u = 0.5 + (uNorm - 0.5) * (matrixAspect / imgAspect) * cfg.uvScale;
+                    } else {
+                        v = 0.5 + (vNorm - 0.5) * (imgAspect / matrixAspect) * cfg.uvScale;
+                    }
+                }
+                return [u, v];
+            }
+
+            const u0 = col / totalCols, u1 = (col + 1) / totalCols;
+            const v0 = (totalRows - 1 - row) / totalRows, v1 = (totalRows - row) / totalRows;
+
+            function buildFaceMesh(pts, norms, imgAspect) {
+                const startIndex = positions.length / 3;
+                for (let i = 0; i < pts.length - 1; i++) {
+                    const p1 = pts[i], p2 = pts[i + 1];
+                    const n1 = norms[i], n2 = norms[i + 1];
+
+                    const t1 = distsA[i] / totalArcLength, t2 = distsA[i + 1] / totalArcLength;
+                    const colU1 = u0 + t1 * (u1 - u0), colU2 = u0 + t2 * (u1 - u0);
+
+                    const uvTL = getUV(colU1, v1, imgAspect), uvTR = getUV(colU2, v1, imgAspect);
+                    const uvBL = getUV(colU1, v0, imgAspect), uvBR = getUV(colU2, v0, imgAspect);
+
+                    positions.push(
+                        p1.x,  halfH, p1.z,   p1.x, -halfH, p1.z,   p2.x,  halfH, p2.z,
+                        p2.x,  halfH, p2.z,   p1.x, -halfH, p1.z,   p2.x, -halfH, p2.z
+                    );
+                    normals.push(n1.x, 0, n1.z,  n1.x, 0, n1.z,  n2.x, 0, n2.z,  n2.x, 0, n2.z,  n1.x, 0, n1.z,  n2.x, 0, n2.z);
+                    uvs.push(uvTL[0], uvTL[1],  uvBL[0], uvBL[1],  uvTR[0], uvTR[1],  uvTR[0], uvTR[1],  uvBL[0], uvBL[1],  uvBR[0], uvBR[1]);
+                }
+                return { start: startIndex, count: (positions.length / 3) - startIndex };
+            }
+
+            const grpA = buildFaceMesh(ptsA, normsA, aspectA);
+            const grpB = buildFaceMesh(faceBProfile.pts, faceBProfile.norms, aspectB);
+            const grpC = buildFaceMesh(faceCProfile.pts, faceCProfile.norms, aspectC);
+
+            const capStart = positions.length / 3;
+            const fullPerimeter = [];
+            for (let i = 0; i < ptsA.length - 1; i++) fullPerimeter.push(ptsA[i]);
+            for (let i = 0; i < faceBProfile.pts.length - 1; i++) fullPerimeter.push(faceBProfile.pts[i]);
+            for (let i = 0; i < faceCProfile.pts.length - 1; i++) fullPerimeter.push(faceCProfile.pts[i]);
+
+            const pLen = fullPerimeter.length;
+            for (let i = 0; i < pLen; i++) {
+                const next = (i + 1) % pLen;
+                positions.push(0, halfH, 0, fullPerimeter[i].x, halfH, fullPerimeter[i].z, fullPerimeter[next].x, halfH, fullPerimeter[next].z);
+                normals.push(0, 1, 0, 0, 1, 0, 0, 1, 0); uvs.push(0.5, 0.5, 0.5, 0.5, 0.5, 0.5);
+            }
+            for (let i = 0; i < pLen; i++) {
+                const next = (i + 1) % pLen;
+                positions.push(0, -halfH, 0, fullPerimeter[next].x, -halfH, fullPerimeter[next].z, fullPerimeter[i].x, -halfH, fullPerimeter[i].z);
+                normals.push(0, -1, 0, 0, -1, 0, 0, -1, 0); uvs.push(0.5, 0.5, 0.5, 0.5, 0.5, 0.5);
+            }
+
+            const geo = new THREE.BufferGeometry();
+            geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+            geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+            geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+
+            geo.addGroup(grpA.start, grpA.count, 0);
+            geo.addGroup(grpB.start, grpB.count, 1);
+            geo.addGroup(grpC.start, grpC.count, 2);
+            geo.addGroup(capStart, (positions.length / 3) - capStart, 3);
+            return geo;
+        }
+
+        // =======================================================
+        // 5. 矩阵装配与自适应视角优化
+        // =======================================================
+        function autoFitCamera(smooth = false) {
+            const heightVal = cfg.height || (60 * MM);
+            const pitchX = cfg.side + cfg.gap;
+            const pitchY = heightVal + (4 * MM);
+            const totalW = cfg.cols * pitchX;
+            const totalH = cfg.rows * pitchY;
+
+            const w = container.clientWidth || (window.innerWidth - 480) || 1200;
+            const h = container.clientHeight || window.innerHeight || 800;
+            const aspect = Math.max(0.1, w / h);
+            const fovRad = (camera.fov * Math.PI) / 180;
+            const distV = (totalH / 2) / Math.tan(fovRad / 2);
+            const distH = (totalW / 2) / (aspect * Math.tan(fovRad / 2));
+            const targetDist = Math.max(distV, distH) * 1.32;
+
+            const clampedDist = Math.max(10, Math.min(120, targetDist || 50));
+            document.getElementById('zoom-slider').value = clampedDist;
+
+            if (smooth) {
+                const startDist = camera.position.length() || 50;
+                const startTime = performance.now();
+                function stepTween() {
+                    const elapsed = performance.now() - startTime;
+                    const t = Math.min(1, elapsed / 350);
+                    const easeT = 1 - Math.pow(1 - t, 3);
+                    const curD = startDist + (clampedDist - startDist) * easeT;
+                    camera.position.set(0, 0, curD);
+                    controls.target.set(0, 0, 0);
+                    controls.update();
+                    if (t < 1) requestAnimationFrame(stepTween);
+                }
+                stepTween();
+            } else {
+                camera.position.set(0, 0, clampedDist);
+                controls.target.set(0, 0, 0);
+                controls.update();
+            }
+        }
+
+        function rebuildPrismMatrix(shouldAutoFit = true) {
+            while (matrixGroup.children.length > 0) {
+                const c = matrixGroup.children[0];
+                if (c.geometry) c.geometry.dispose();
+                matrixGroup.remove(c);
+            }
+            prisms = [];
+
+            cfg.height = cfg.height || (60 * MM);
+
+            const texObjA = generateFaceTexture('A');
+            const texObjB = generateFaceTexture('B');
+            const texObjC = generateFaceTexture('C');
+
+            const matA = new THREE.MeshStandardMaterial({ map: texObjA.tex, roughness: Math.max(0.86, cfg.roughness), metalness: 0.0 });
+            const matB = new THREE.MeshStandardMaterial({ map: texObjB.tex, roughness: Math.max(0.86, cfg.roughness), metalness: 0.0 });
+            const matC = new THREE.MeshStandardMaterial({ map: texObjC.tex, roughness: Math.max(0.86, cfg.roughness), metalness: 0.0 });
+            prismMaterials = { A: matA, B: matB, C: matC };
+            const materials = [matA, matC, matB, capMaterial]; // 面序修正: 120°位=面B(视觉焦点层), 240°位=面C(粉)
+
+            const pitchX = cfg.side + cfg.gap;
+            const pitchY = cfg.height + (4 * MM);
+            const startX = -((cfg.cols - 1) * pitchX) / 2;
+            const startY = ((cfg.rows - 1) * pitchY) / 2;
+
+            const totalMatrixWidth = cfg.cols * pitchX;
+            const totalMatrixHeight = cfg.rows * pitchY;
+
+            const sharpRout = cfg.side / Math.sqrt(3);
+            const actualSweepRadius = sharpRout - cfg.radius;
+            const sweepDiam = actualSweepRadius * 2;
+            const clearance = pitchX - sweepDiam;
+
+            const dot = document.getElementById('clearance-dot');
+            const txt = document.getElementById('clearance-text');
+            const summary = document.getElementById('clearance-summary');
+
+            const sMm = (cfg.side / MM).toFixed(0);
+            const rMm = (cfg.radius / MM).toFixed(1);
+            const sweepMm = (sweepDiam / MM).toFixed(1);
+            const clrMm = (clearance / MM).toFixed(1);
+            summary.innerHTML = `截面: <strong>${sMm}mm</strong> | 圆角: <strong>R${rMm}</strong> | 扫掠径: <strong>${sweepMm}mm</strong> | 间隙余量: <strong style="color:${clearance < 0 ? '#ef4444':'#10b981'}">${clrMm}mm</strong>`;
+
+            if (clearance < 0) {
+                dot.className = "hud-dot warn"; txt.textContent = `极限紧凑间隙 (转弯重叠 ${Math.abs(clrMm)} mm)`;
+            } else {
+                dot.className = "hud-dot"; txt.textContent = `回转防碰撞校验: 安全 (+${clrMm} mm)`;
+            }
+
+            const frame = new THREE.Mesh(
+                new THREE.BoxGeometry(totalMatrixWidth + 0.3, totalMatrixHeight + 0.3, 0.22),
+                new THREE.MeshStandardMaterial({ color: 0x090c14, roughness: 0.88, metalness: 0.2 })
+            );
+            frame.position.z = -sharpRout - 0.16;
+            matrixGroup.add(frame);
+
+            const axleGeo = new THREE.CylinderGeometry(0.016, 0.016, cfg.height + (5 * MM), 12);
+            const axleMat = new THREE.MeshStandardMaterial({ color: 0x1a1d24, metalness: 0.0, roughness: 0.95 });
+
+            const baseAngle = cfg.rotationStep * (Math.PI * 2 / 3);
+
+            for (let r = 0; r < cfg.rows; r++) {
+                for (let c = 0; c < cfg.cols; c++) {
+                    const cellGroup = new THREE.Group();
+                    cellGroup.position.set(startX + c * pitchX, startY - r * pitchY, 0);
+
+                    const prismGeo = createRoundedTriPrismGeometry(cfg.side, cfg.height, cfg.radius, c, r, cfg.cols, cfg.rows, texObjA.aspect, texObjB.aspect, texObjC.aspect);
+                    const mesh = new THREE.Mesh(prismGeo, materials);
+                    cellGroup.add(mesh);
+
+                    const axle = new THREE.Mesh(axleGeo, axleMat);
+                    cellGroup.add(axle);
+
+                    cellGroup.rotation.y = baseAngle;
+                    matrixGroup.add(cellGroup);
+
+                    prisms.push({
+                        group: cellGroup,
+                        col: c, row: r,
+                        currentAngle: baseAngle,
+                        targetAngle: baseAngle,
+                        angularVelocity: 0,
+                        startTime: 0,
+                        animating: false,
+                        variationSeed: ((c * 73856093) ^ (r * 19349663)) >>> 0,
+                        settleFrames: 0
+                    });
+                }
+            }
+
+            if (shouldAutoFit) autoFitCamera(false);
+        }
+
+        // =======================================================
+        // 6. 二阶伺服物理动力学与双向推进
+        // =======================================================
+        const STEP_ANGLE = Math.PI * 2 / 3;
+
+        function goToTargetFace(targetFaceIdx) {
+            let stepsForward = (targetFaceIdx - (cfg.rotationStep % 3) + 3) % 3;
+            if (stepsForward === 0) stepsForward = 3;
+            cfg.rotationStep += stepsForward;
+            cfg.currentFaceIndex = targetFaceIdx;
+            updateFaceButtons();
+            executeWaveTransition(cfg.rotationStep * STEP_ANGLE, 1);
+        }
+
+        function stepNext(direction = 1) {
+            cfg.rotationStep += direction;
+            cfg.currentFaceIndex = ((cfg.rotationStep % 3) + 3) % 3;
+            updateFaceButtons();
+            return executeWaveTransition(cfg.rotationStep * STEP_ANGLE, direction);
+        }
+
+        function updateFaceButtons() {
+            [0, 1, 2].forEach(i => {
+                const b = document.getElementById(`btn-face-${i}`);
+                if (i === cfg.currentFaceIndex) b.classList.add('active-face');
+                else b.classList.remove('active-face');
+            });
+        }
+
+        function getDirectionalDelays(pattern, direction) {
+            const contexts = prisms.map(p => makeWaveContext(p, direction));
+            const raw = contexts.map(q => {
+                const v = pattern.delay(q);
+                return Number.isFinite(v) ? v : 0;
+            });
+            const minD = Math.min(...raw);
+            const maxD = Math.max(...raw);
+            const range = Math.max(1e-6, maxD - minD);
+            const ease = WAVE_EASE[pattern.ease] || WAVE_EASE.smooth;
+            const values = raw.map(v => ease(clamp01((v - minD) / range)));
+            return { values, contexts };
+        }
+
+        function executeWaveTransition(targetAngle, direction = 1) {
+            // 翻转屏模式下：算法切换只改变"翻转编排"，不整片换面（画面由显示引擎掌管）
+            if (typeof FLIP !== 'undefined' && FLIP.active) { flipTick(); return 320; }
+            const pattern = wavePatterns[currentWaveIndex];
+            const { values: delays, contexts } = getDirectionalDelays(pattern, direction);
+            const profile = WAVE_PROFILES[pattern.profile] || WAVE_PROFILES.silk;
+            const now = performance.now();
+            const spanMs = (pattern.span || 0.9) * 1000 * cfg.spread / Math.max(0.01, cfg.speed);
+            let maxDelayMs = 0;
+
+            prisms.forEach((p, i) => {
+                const q = contexts[i];
+                // 很轻的确定性微扰只作用于“机械质感”，不再破坏波前轮廓
+                const micro = 1 + ((((p.variationSeed % 1000) / 999) - 0.5) * cfg.variation * 0.25);
+                const delayMs = delays[i] * spanMs * micro;
+                if (delayMs > maxDelayMs) maxDelayMs = delayMs;
+
+                // 不同算法拥有独立的伺服性格，同时保持最终面绝对对齐
+                const localEnergy = 0.94 + q.h2 * 0.12;
+                p.motionKScale = profile.k * localEnergy;
+                p.motionDScale = profile.d * (1.03 - q.h * 0.06);
+                p.motionMaxScale = profile.max * (0.96 + q.h * 0.08);
+                p.motionKick = profile.kick * (0.82 + q.h2 * 0.36);
+
+                // V3：每种算法还可独立调制局部刚度 / 阻尼 / 最大速度 / 起步冲量
+                // 因此差异不再只来自“启动延时图”。
+                if (typeof pattern.motion === 'function') {
+                    const m = pattern.motion(q) || {};
+                    if (Number.isFinite(m.k)) p.motionKScale *= m.k;
+                    if (Number.isFinite(m.d)) p.motionDScale *= m.d;
+                    if (Number.isFinite(m.max)) p.motionMaxScale *= m.max;
+                    if (Number.isFinite(m.kick)) p.motionKick += m.kick;
+                }
+
+                p.motionDirection = direction >= 0 ? 1 : -1;
+                p.motionStarted = false;
+
+                p.targetAngle = targetAngle;
+                p.startTime = now + delayMs;
+                p.animating = true;
+                p.settleFrames = 0;
+            });
+
+            const toast = document.getElementById('wheel-toast');
+            toast.textContent = `${direction > 0 ? '↓ 顺向演化' : '↑ 逆向演化'} · ${pattern.name}`;
+            toast.classList.add('show');
+            clearTimeout(window.__toastTimer);
+            window.__toastTimer = setTimeout(() => toast.classList.remove('show'), 1350);
+
+            return maxDelayMs + (profile.settle || 1050) / Math.max(0.01, cfg.speed);
+        }
+
+        // 滚轮交互
+        let wheelLock = false;
+        let wheelAccum = 0;
+        window.addEventListener('wheel', e => {
+            if (e.clientX > window.innerWidth - 480 && window.innerWidth > 860) return;
+            e.preventDefault();
+            wheelAccum += e.deltaY;
+            if (Math.abs(wheelAccum) < 25 || wheelLock) return;
+            const direction = wheelAccum > 0 ? 1 : -1;
+            wheelAccum = 0;
+
+            if (cfg.wheelMode === 'algo' && !e.shiftKey) {
+                currentWaveIndex = (currentWaveIndex + direction + wavePatterns.length) % wavePatterns.length;
+                selectWave.value = currentWaveIndex;
+                updateAlgorithmMeta();
+                wheelLock = true;
+                const dur = stepNext(direction);
+                setTimeout(() => { wheelLock = false; }, Math.min(520, Math.max(340, dur * 0.28)));
+                return;
+            }
+
+            wheelLock = true;
+            const dur = stepNext(direction);
+            setTimeout(() => { wheelLock = false; }, Math.min(520, Math.max(340, dur * 0.28)));
+        }, { passive: false });
+
+        document.getElementById('select-wheel-mode').addEventListener('change', e => {
+            cfg.wheelMode = e.target.value;
+            const label = document.getElementById('hud-wheel-mode-label');
+            if (cfg.wheelMode === 'algo') {
+                label.innerHTML = '滚轮模式：轮巡编舞算法 · <span class="kbd">Shift</span> 推进翻转';
+            } else {
+                label.innerHTML = '滚轮模式：顺逆翻转步进 · <span class="kbd">Shift</span> 轮巡算法';
+            }
+        });
+
+        document.getElementById('quick-prev-wave').addEventListener('click', () => {
+            currentWaveIndex = (currentWaveIndex - 1 + wavePatterns.length) % wavePatterns.length;
+            selectWave.value = currentWaveIndex;
+            updateAlgorithmMeta();
+            stepNext(1);
+        });
+        document.getElementById('quick-next-wave').addEventListener('click', () => {
+            currentWaveIndex = (currentWaveIndex + 1) % wavePatterns.length;
+            selectWave.value = currentWaveIndex;
+            updateAlgorithmMeta();
+            stepNext(1);
+        });
+
+        // 自动巡展
+        let loopTimer = null;
+        document.getElementById('toggle-auto-loop').addEventListener('change', e => {
+            cfg.autoLoop = e.target.checked;
+            if (cfg.autoLoop) runAutoLoopCycle();
+            else clearTimeout(loopTimer);
+        });
+
+        function runAutoLoopCycle() {
+            if (!cfg.autoLoop) return;
+            currentWaveIndex = (currentWaveIndex + 1) % wavePatterns.length;
+            selectWave.value = currentWaveIndex;
+            updateAlgorithmMeta();
+            const animDurationMs = stepNext(1);
+            loopTimer = setTimeout(() => { runAutoLoopCycle(); }, animDurationMs + 2200);
+        }
+
+        // =======================================================
+        // 7. 中性渐变底色预设
+        // =======================================================
+        function updateBackgroundGradient(startColor, endColor) {
+            document.documentElement.style.setProperty('--bg-grad-start', startColor);
+            document.documentElement.style.setProperty('--bg-grad-end', endColor);
+            document.getElementById('picker-bg-start').value = startColor;
+            document.getElementById('picker-bg-end').value = endColor;
+        }
+
+        function applyBgPreset(idx) {
+            const p = bgPresets[idx];
+            updateBackgroundGradient(p.start, p.end);
+            document.querySelectorAll('[id^="bg-btn-"]').forEach((b, i) => {
+                if (i === idx) b.classList.add('active');
+                else b.classList.remove('active');
+            });
+        }
+
+        document.getElementById('picker-bg-start').addEventListener('input', e => {
+            document.documentElement.style.setProperty('--bg-grad-start', e.target.value);
+            document.querySelectorAll('[id^="bg-btn-"]').forEach(b => b.classList.remove('active'));
+        });
+        document.getElementById('picker-bg-end').addEventListener('input', e => {
+            document.documentElement.style.setProperty('--bg-grad-end', e.target.value);
+            document.querySelectorAll('[id^="bg-btn-"]').forEach(b => b.classList.remove('active'));
+        });
+
+        function applyFullPreset(idx) {
+            const p = fullPresets[idx];
+            cfg.cols = p.cols; cfg.rows = p.rows;
+            cfg.side = p.side * MM;
+            cfg.height = (p.height || 60) * MM;
+            cfg.gap = p.gap * MM;
+            cfg.radius = p.radius * MM;
+
+            document.getElementById('param-cols').value = p.cols; document.getElementById('val-cols').textContent = p.cols;
+            document.getElementById('param-rows').value = p.rows; document.getElementById('val-rows').textContent = p.rows;
+            document.getElementById('param-side').value = p.side; document.getElementById('val-side').textContent = p.side;
+            document.getElementById('param-gap').value = p.gap; document.getElementById('val-gap').textContent = `${p.gap} mm`;
+            document.getElementById('param-radius').value = p.radius; document.getElementById('val-radius').textContent = `${p.radius.toFixed(1)} mm`;
+
+            applyBgPreset(p.bgIdx);
+
+            faceConfigs.A = Object.assign({}, p.faceA, { imageTex: null, aspect: 2.0 });
+            faceConfigs.B = Object.assign({}, p.faceB, { imageTex: null, aspect: 2.0 });
+            faceConfigs.C = Object.assign({}, p.faceC, { imageTex: null, aspect: 2.0 });
+
+            document.getElementById('picker-a-bg').value = p.faceA.bgColor;
+            document.getElementById('picker-a-txt').value = p.faceA.textColor;
+            document.getElementById('text-a-main').value = p.faceA.mainText;
+
+            document.getElementById('picker-b-bg').value = p.faceB.bgColor;
+            document.getElementById('picker-b-txt').value = p.faceB.textColor;
+            document.getElementById('text-b-main').value = p.faceB.mainText;
+            document.getElementById('text-b-sub').value = p.faceB.subText;
+            document.getElementById('param-b-fsize').value = p.faceB.fontSize; document.getElementById('val-b-fsize').textContent = `${p.faceB.fontSize}px`;
+            document.getElementById('param-b-track').value = p.faceB.tracking; document.getElementById('val-b-track').textContent = `${p.faceB.tracking}px`;
+            document.getElementById('param-b-rot').value = p.faceB.rotation; document.getElementById('val-b-rot').textContent = `${p.faceB.rotation}°`;
+            document.getElementById('param-b-weight').value = p.faceB.weight;
+
+            document.getElementById('picker-c-bg').value = p.faceC.bgColor;
+            document.getElementById('picker-c-txt').value = p.faceC.textColor;
+            document.getElementById('text-c-main').value = p.faceC.mainText;
+
+            document.querySelectorAll('[id^="p-btn-"]').forEach((b, i) => {
+                if (i === idx) b.classList.add('active');
+                else b.classList.remove('active');
+            });
+
+            // 首面锁定：切换任意预设都从「面 B · 视觉焦点层（带字那面）」开始演示
+            cfg.rotationStep = 1;
+            cfg.currentFaceIndex = 1;
+            updateFaceButtons();
+
+            updateTextLayoutPreview();
+            rebuildPrismMatrix(true);
+        }
+
+        // =======================================================
+        // 8. 参数配置导出与导入
+        // =======================================================
+        function getCurrentFullConfigObject() {
+            return {
+                generator: "KineticPrismStudio_v8",
+                timestamp: new Date().toISOString(),
+                grid: {
+                    cols: cfg.cols,
+                    rows: cfg.rows,
+                    sideMm: Math.round(cfg.side / MM),
+                    heightMm: Math.round((cfg.height || (60 * MM)) / MM),
+                    gapMm: Math.round(cfg.gap / MM),
+                    radiusMm: parseFloat((cfg.radius / MM).toFixed(1))
+                },
+                motion: {
+                    speed: cfg.speed,
+                    spread: cfg.spread,
+                    servoK: cfg.servoK,
+                    servoDamping: cfg.servoDamping,
+                    maxRpm: cfg.maxRpm,
+                    variation: cfg.variation,
+                    waveIndex: currentWaveIndex,
+                    wheelMode: cfg.wheelMode
+                },
+                lighting: {
+                    keyLight: cfg.keyLight,
+                    fillLight: cfg.fillLight,
+                    rimLight: cfg.rimLight,
+                    exposure: cfg.exposure
+                },
+                background: {
+                    start: document.documentElement.style.getPropertyValue('--bg-grad-start') || '#ffffff',
+                    end: document.documentElement.style.getPropertyValue('--bg-grad-end') || '#4d4d4d'
+                },
+                faces: {
+                    A: { bgColor: faceConfigs.A.bgColor, textColor: faceConfigs.A.textColor, mainText: faceConfigs.A.mainText },
+                    B: {
+                        bgColor: faceConfigs.B.bgColor, textColor: faceConfigs.B.textColor,
+                        mainText: faceConfigs.B.mainText, subText: faceConfigs.B.subText,
+                        fontSize: faceConfigs.B.fontSize, tracking: faceConfigs.B.tracking,
+                        posX: faceConfigs.B.posX, posY: faceConfigs.B.posY,
+                        rotation: faceConfigs.B.rotation, weight: faceConfigs.B.weight
+                    },
+                    C: { bgColor: faceConfigs.C.bgColor, textColor: faceConfigs.C.textColor, mainText: faceConfigs.C.mainText }
+                }
+            };
+        }
+
+        function openExportConfigModal() {
+            const configObj = getCurrentFullConfigObject();
+            const jsonStr = JSON.stringify(configObj, null, 2);
+            document.getElementById('config-json-area').value = jsonStr;
+            document.getElementById('config-modal').style.display = 'flex';
+        }
+
+        function openImportConfigModal() {
+            document.getElementById('config-json-area').value = '';
+            document.getElementById('config-json-area').placeholder = '请在此粘贴导出的完整 JSON 配置文本...';
+            document.getElementById('config-modal').style.display = 'flex';
+        }
+
+        function closeConfigModal() {
+            document.getElementById('config-modal').style.display = 'none';
+        }
+
+        function copyConfigToClipboard() {
+            const area = document.getElementById('config-json-area');
+            area.select();
+            navigator.clipboard.writeText(area.value).then(() => {
+                alert('完整配置 JSON 已成功复制到剪贴板！');
+            });
+        }
+
+        function downloadConfigFile() {
+            const area = document.getElementById('config-json-area');
+            const blob = new Blob([area.value], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `kinetic_prism_config_${Date.now()}.json`;
+            a.click();
+            URL.revokeObjectURL(url);
+        }
+
+        function applyImportedConfig() {
+            const text = document.getElementById('config-json-area').value.trim();
+            if (!text) { alert('请先粘贴有效的 JSON 配置文本！'); return; }
+            try {
+                const data = JSON.parse(text);
+                if (data.grid) {
+                    cfg.cols = data.grid.cols; cfg.rows = data.grid.rows;
+                    cfg.side = data.grid.sideMm * MM;
+                    cfg.height = (data.grid.heightMm || 60) * MM;
+                    cfg.gap = data.grid.gapMm * MM;
+                    cfg.radius = data.grid.radiusMm * MM;
+                    document.getElementById('param-cols').value = cfg.cols; document.getElementById('val-cols').textContent = cfg.cols;
+                    document.getElementById('param-rows').value = cfg.rows; document.getElementById('val-rows').textContent = cfg.rows;
+                    document.getElementById('param-side').value = data.grid.sideMm; document.getElementById('val-side').textContent = data.grid.sideMm;
+                    document.getElementById('param-gap').value = data.grid.gapMm; document.getElementById('val-gap').textContent = `${data.grid.gapMm} mm`;
+                    document.getElementById('param-radius').value = data.grid.radiusMm; document.getElementById('val-radius').textContent = `${data.grid.radiusMm.toFixed(1)} mm`;
+                }
+                if (data.motion) {
+                    cfg.speed = data.motion.speed; cfg.spread = data.motion.spread;
+                    cfg.servoK = data.motion.servoK; cfg.servoDamping = data.motion.servoDamping;
+                    cfg.maxRpm = data.motion.maxRpm; cfg.variation = data.motion.variation;
+                    if (data.motion.waveIndex !== undefined) { currentWaveIndex = Math.max(0, Math.min(wavePatterns.length - 1, data.motion.waveIndex)); selectWave.value = currentWaveIndex; updateAlgorithmMeta(); }
+                    if (data.motion.wheelMode) { cfg.wheelMode = data.motion.wheelMode; document.getElementById('select-wheel-mode').value = cfg.wheelMode; }
+                    document.getElementById('param-speed').value = cfg.speed; document.getElementById('val-speed').textContent = `${cfg.speed.toFixed(1)}×`;
+                    document.getElementById('param-spread').value = cfg.spread; document.getElementById('val-spread').textContent = `${cfg.spread.toFixed(1)}×`;
+                }
+                if (data.lighting) {
+                    cfg.keyLight = data.lighting.keyLight; cfg.fillLight = data.lighting.fillLight;
+                    cfg.rimLight = data.lighting.rimLight; cfg.exposure = data.lighting.exposure;
+                    keyLight.intensity = cfg.keyLight; fillLight.intensity = cfg.fillLight; rimLight.intensity = cfg.rimLight;
+                    renderer.toneMappingExposure = cfg.exposure;
+                    document.getElementById('param-keylight').value = cfg.keyLight; document.getElementById('val-keylight').textContent = cfg.keyLight.toFixed(2);
+                    document.getElementById('param-fill').value = cfg.fillLight; document.getElementById('val-fill').textContent = cfg.fillLight.toFixed(2);
+                    document.getElementById('param-rim').value = cfg.rimLight; document.getElementById('val-rim').textContent = cfg.rimLight.toFixed(2);
+                    document.getElementById('param-exposure').value = cfg.exposure; document.getElementById('val-exposure').textContent = cfg.exposure.toFixed(2);
+                }
+                if (data.background) {
+                    updateBackgroundGradient(data.background.start, data.background.end);
+                }
+                if (data.faces) {
+                    if (data.faces.A) {
+                        faceConfigs.A = Object.assign(faceConfigs.A, data.faces.A, { imageTex: null });
+                        document.getElementById('picker-a-bg').value = faceConfigs.A.bgColor;
+                        document.getElementById('picker-a-txt').value = faceConfigs.A.textColor;
+                        document.getElementById('text-a-main').value = faceConfigs.A.mainText;
+                    }
+                    if (data.faces.B) {
+                        faceConfigs.B = Object.assign(faceConfigs.B, data.faces.B, { imageTex: null });
+                        document.getElementById('picker-b-bg').value = faceConfigs.B.bgColor;
+                        document.getElementById('picker-b-txt').value = faceConfigs.B.textColor;
+                        document.getElementById('text-b-main').value = faceConfigs.B.mainText;
+                        document.getElementById('text-b-sub').value = faceConfigs.B.subText || '';
+                        document.getElementById('param-b-fsize').value = faceConfigs.B.fontSize; document.getElementById('val-b-fsize').textContent = `${faceConfigs.B.fontSize}px`;
+                        document.getElementById('param-b-track').value = faceConfigs.B.tracking; document.getElementById('val-b-track').textContent = `${faceConfigs.B.tracking}px`;
+                        document.getElementById('param-b-rot').value = faceConfigs.B.rotation; document.getElementById('val-b-rot').textContent = `${faceConfigs.B.rotation}°`;
+                        document.getElementById('param-b-weight').value = faceConfigs.B.weight;
+                    }
+                    if (data.faces.C) {
+                        faceConfigs.C = Object.assign(faceConfigs.C, data.faces.C, { imageTex: null });
+                        document.getElementById('picker-c-bg').value = faceConfigs.C.bgColor;
+                        document.getElementById('picker-c-txt').value = faceConfigs.C.textColor;
+                        document.getElementById('text-c-main').value = faceConfigs.C.mainText;
+                    }
+                }
+                updateTextLayoutPreview();
+                rebuildPrismMatrix(true);
+                closeConfigModal();
+                alert('配置参数已成功载入并即时呈现！');
+            } catch (err) {
+                alert('解析 JSON 失败，请检查格式是否完整准确：' + err.message);
+            }
+        }
+
+        // =======================================================
+        // 9. 变焦控制与视口交互
+        // =======================================================
+        const zoomSlider = document.getElementById('zoom-slider');
+        function setZoomBySliderValue(val) {
+            const dist = 100 - (val - 10);
+            camera.position.set(0, 0, Math.max(10, dist));
+            controls.target.set(0, 0, 0);
+            controls.update();
+            zoomSlider.value = val;
+        }
+
+        zoomSlider.addEventListener('input', e => setZoomBySliderValue(parseFloat(e.target.value)));
+        document.getElementById('zoom-in-btn').addEventListener('click', () => setZoomBySliderValue(Math.min(100, parseFloat(zoomSlider.value) + 4)));
+        document.getElementById('zoom-out-btn').addEventListener('click', () => setZoomBySliderValue(Math.max(10, parseFloat(zoomSlider.value) - 4)));
+        document.getElementById('btn-autofit').addEventListener('click', () => autoFitCamera(true));
+
+        const textPreviewCanvas = document.getElementById('text-layout-preview');
+        let isDraggingText = false;
+        function handlePointerTextMove(e) {
+            const rect = textPreviewCanvas.getBoundingClientRect();
+            faceConfigs.B.posX = Math.max(5, Math.min(95, ((e.clientX - rect.left) / rect.width) * 100));
+            faceConfigs.B.posY = Math.max(10, Math.min(90, ((e.clientY - rect.top) / rect.height) * 100));
+            faceConfigs.B.imageTex = null;
+            updateTextLayoutPreview();
+            replaceMaterialMap('B');
+        }
+
+        textPreviewCanvas.addEventListener('pointerdown', e => {
+            isDraggingText = true; textPreviewCanvas.setPointerCapture(e.pointerId); handlePointerTextMove(e);
+        });
+        textPreviewCanvas.addEventListener('pointermove', e => { if (isDraggingText) handlePointerTextMove(e); });
+        textPreviewCanvas.addEventListener('pointerup', () => { isDraggingText = false; });
+        textPreviewCanvas.addEventListener('pointercancel', () => { isDraggingText = false; });
+
+        function refreshFaceB() {
+            faceConfigs.B.imageTex = null;
+            updateTextLayoutPreview();
+            replaceMaterialMap('B');
+        }
+
+        document.getElementById('picker-b-bg').addEventListener('input', e => { faceConfigs.B.bgColor = e.target.value; refreshFaceB(); });
+        document.getElementById('picker-b-txt').addEventListener('input', e => { faceConfigs.B.textColor = e.target.value; refreshFaceB(); });
+        document.getElementById('text-b-main').addEventListener('input', e => { faceConfigs.B.mainText = e.target.value; refreshFaceB(); });
+        document.getElementById('text-b-sub').addEventListener('input', e => { faceConfigs.B.subText = e.target.value; refreshFaceB(); });
+        document.getElementById('param-b-fsize').addEventListener('input', e => {
+            faceConfigs.B.fontSize = parseInt(e.target.value);
+            document.getElementById('val-b-fsize').textContent = `${e.target.value}px`;
+            refreshFaceB();
+        });
+        document.getElementById('param-b-track').addEventListener('input', e => {
+            faceConfigs.B.tracking = parseInt(e.target.value);
+            document.getElementById('val-b-track').textContent = `${e.target.value}px`;
+            refreshFaceB();
+        });
+        document.getElementById('param-b-rot').addEventListener('input', e => {
+            faceConfigs.B.rotation = parseInt(e.target.value);
+            document.getElementById('val-b-rot').textContent = `${e.target.value}°`;
+            refreshFaceB();
+        });
+        document.getElementById('param-b-weight').addEventListener('change', e => {
+            faceConfigs.B.weight = parseInt(e.target.value);
+            refreshFaceB();
+        });
+
+        document.getElementById('picker-a-bg').addEventListener('input', e => { faceConfigs.A.bgColor = e.target.value; faceConfigs.A.imageTex = null; replaceMaterialMap('A'); });
+        document.getElementById('picker-a-txt').addEventListener('input', e => { faceConfigs.A.textColor = e.target.value; faceConfigs.A.imageTex = null; replaceMaterialMap('A'); });
+        document.getElementById('text-a-main').addEventListener('input', e => { faceConfigs.A.mainText = e.target.value; faceConfigs.A.imageTex = null; replaceMaterialMap('A'); });
+
+        document.getElementById('picker-c-bg').addEventListener('input', e => { faceConfigs.C.bgColor = e.target.value; faceConfigs.C.imageTex = null; replaceMaterialMap('C'); });
+        document.getElementById('picker-c-txt').addEventListener('input', e => { faceConfigs.C.textColor = e.target.value; faceConfigs.C.imageTex = null; replaceMaterialMap('C'); });
+        document.getElementById('text-c-main').addEventListener('input', e => { faceConfigs.C.mainText = e.target.value; faceConfigs.C.imageTex = null; replaceMaterialMap('C'); });
+
+        // 文件拖放
+        const overlay = document.getElementById('global-drop-overlay');
+        window.addEventListener('dragover', e => { e.preventDefault(); overlay.style.display = 'flex'; });
+        window.addEventListener('dragleave', e => { if (e.relatedTarget === null) overlay.style.display = 'none'; });
+
+        function loadImgAsFace(file, faceKey, labelId) {
+            const reader = new FileReader();
+            reader.onload = ev => {
+                const img = new Image();
+                img.onload = () => {
+                    const tex = new THREE.Texture(img);
+                    tex.encoding = THREE.sRGBEncoding;
+                    tex.anisotropy = MAX_ANISO;
+                    tex.needsUpdate = true;
+                    faceConfigs[faceKey].imageTex = tex;
+                    faceConfigs[faceKey].aspect = img.width / img.height;
+                    document.getElementById(labelId).textContent = file.name.slice(0, 8) + '..';
+                    rebuildPrismMatrix(false);
+                };
+                img.src = ev.target.result;
+            };
+            reader.readAsDataURL(file);
+        }
+
+        window.addEventListener('drop', e => {
+            e.preventDefault(); overlay.style.display = 'none';
+            const files = Array.from(e.dataTransfer.files).filter(f => f.type.startsWith('image/'));
+            if (files.length === 0) return;
+            if (files[0]) loadImgAsFace(files[0], 'A', 'lbl-a');
+            if (files[1]) loadImgAsFace(files[1], 'B', 'lbl-b');
+            if (files[2]) loadImgAsFace(files[2], 'C', 'lbl-c');
+        });
+
+        function bindDropZone(zoneId, fileInputId, faceKey, labelId) {
+            const zone = document.getElementById(zoneId);
+            zone.addEventListener('dragover', e => { e.stopPropagation(); e.preventDefault(); zone.classList.add('dragover'); });
+            zone.addEventListener('dragleave', () => zone.classList.remove('dragover'));
+            zone.addEventListener('drop', e => {
+                e.stopPropagation(); e.preventDefault(); zone.classList.remove('dragover');
+                const file = e.dataTransfer.files[0];
+                if (file && file.type.startsWith('image/')) loadImgAsFace(file, faceKey, labelId);
+            });
+            document.getElementById(fileInputId).addEventListener('change', e => {
+                const file = e.target.files[0];
+                if (file) loadImgAsFace(file, faceKey, labelId);
+            });
+        }
+        bindDropZone('drop-a', 'file-a', 'A', 'lbl-a');
+        bindDropZone('drop-b', 'file-b', 'B', 'lbl-b');
+        bindDropZone('drop-c', 'file-c', 'C', 'lbl-c');
+
+        // =======================================================
+        // 10. 智能单周期定长自动录制闭环
+        // =======================================================
+        let recorder = null, recordedBlobs = [];
+        const btnExport = document.getElementById('btn-export-video');
+        const recLabel = document.getElementById('rec-label');
+        const recOverlay = document.getElementById('rec-progress-overlay');
+        const recProgressText = document.getElementById('rec-progress-text');
+
+        btnExport.addEventListener('click', () => {
+            if (recorder && recorder.state === 'recording') { recorder.stop(); return; }
+
+            const format = document.getElementById('export-format').value;
+            const bitrate = parseInt(document.getElementById('export-bitrate').value);
+            let mime = 'video/webm;codecs=vp9', ext = 'webm';
+
+            if (format === 'mp4') {
+                if (MediaRecorder.isTypeSupported('video/mp4;codecs=avc1.42E01E,mp4a.40.2')) {
+                    mime = 'video/mp4;codecs=avc1.42E01E,mp4a.40.2'; ext = 'mp4';
+                } else if (MediaRecorder.isTypeSupported('video/mp4')) {
+                    mime = 'video/mp4'; ext = 'mp4';
+                } else {
+                    alert('当前浏览器未原生开放 MP4 容器封装，将自动以超清 WebM 输出。');
+                    mime = 'video/webm'; ext = 'webm';
+                }
+            }
+
+            const stream = renderer.domElement.captureStream(60);
+            recordedBlobs = [];
+            try {
+                recorder = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: bitrate });
+            } catch (err) {
+                recorder = new MediaRecorder(stream);
+            }
+
+            recorder.ondataavailable = e => { if (e.data.size > 0) recordedBlobs.push(e.data); };
+            recorder.onstop = () => {
+                const blob = new Blob(recordedBlobs, { type: mime });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url; a.download = `kinetic_prism_jumeta_${Date.now()}.${ext}`;
+                a.click(); URL.revokeObjectURL(url);
+                btnExport.classList.remove('recording');
+                recLabel.textContent = '智能单周期自动录制并导出视频';
+                recOverlay.style.display = 'none';
+            };
+
+            recorder.start();
+            btnExport.classList.add('recording');
+            recLabel.textContent = '正在智能录制单周期... 点击可提前结束';
+            recOverlay.style.display = 'flex';
+
+            const totalCycleTimeMs = stepNext(1);
+            const totalRecordTimeMs = totalCycleTimeMs + 600;
+
+            const startTime = performance.now();
+            const progressTimer = setInterval(() => {
+                if (!recorder || recorder.state !== 'recording') { clearInterval(progressTimer); return; }
+                const elapsedSec = ((performance.now() - startTime) / 1000).toFixed(1);
+                const totalSec = (totalRecordTimeMs / 1000).toFixed(1);
+                recProgressText.textContent = `闭环采集: ${elapsedSec}s / ${totalSec}s`;
+            }, 100);
+
+            setTimeout(() => {
+                if (recorder && recorder.state === 'recording') {
+                    clearInterval(progressTimer);
+                    recorder.stop();
+                }
+            }, totalRecordTimeMs);
+        });
+
+        // =======================================================
+        // 11. 联动监听
+        // =======================================================
+        document.getElementById('param-cols').addEventListener('input', e => { cfg.cols = parseInt(e.target.value); document.getElementById('val-cols').textContent = cfg.cols; rebuildPrismMatrix(true); });
+        document.getElementById('param-rows').addEventListener('input', e => { cfg.rows = parseInt(e.target.value); document.getElementById('val-rows').textContent = cfg.rows; rebuildPrismMatrix(true); });
+        document.getElementById('param-side').addEventListener('input', e => { cfg.side = parseFloat(e.target.value) * MM; document.getElementById('val-side').textContent = e.target.value; rebuildPrismMatrix(true); });
+        document.getElementById('param-gap').addEventListener('input', e => { cfg.gap = parseFloat(e.target.value) * MM; document.getElementById('val-gap').textContent = `${e.target.value} mm`; rebuildPrismMatrix(true); });
+        document.getElementById('param-radius').addEventListener('input', e => { cfg.radius = parseFloat(e.target.value) * MM; document.getElementById('val-radius').textContent = `${parseFloat(e.target.value).toFixed(1)} mm`; rebuildPrismMatrix(false); });
+
+        document.getElementById('param-keylight').addEventListener('input', e => {
+            cfg.keyLight = parseFloat(e.target.value); keyLight.intensity = cfg.keyLight; document.getElementById('val-keylight').textContent = cfg.keyLight.toFixed(2);
+        });
+        document.getElementById('param-fill').addEventListener('input', e => {
+            cfg.fillLight = parseFloat(e.target.value); fillLight.intensity = cfg.fillLight; document.getElementById('val-fill').textContent = cfg.fillLight.toFixed(2);
+        });
+        document.getElementById('param-rim').addEventListener('input', e => {
+            cfg.rimLight = parseFloat(e.target.value); rimLight.intensity = cfg.rimLight; document.getElementById('val-rim').textContent = cfg.rimLight.toFixed(2);
+        });
+        document.getElementById('param-exposure').addEventListener('input', e => {
+            cfg.exposure = parseFloat(e.target.value); renderer.toneMappingExposure = cfg.exposure; document.getElementById('val-exposure').textContent = cfg.exposure.toFixed(2);
+        });
+
+        document.getElementById('param-spread').addEventListener('input', e => { cfg.spread = parseFloat(e.target.value); document.getElementById('val-spread').textContent = `${cfg.spread.toFixed(1)}×`; });
+        document.getElementById('param-speed').addEventListener('input', e => { cfg.speed = parseFloat(e.target.value); document.getElementById('val-speed').textContent = `${cfg.speed.toFixed(1)}×`; });
+
+        document.getElementById('select-wave-pattern').addEventListener('change', e => {
+            currentWaveIndex = parseInt(e.target.value);
+            updateAlgorithmMeta();
+            const p = wavePatterns[currentWaveIndex];
+            const toast = document.getElementById('wheel-toast');
+            toast.textContent = `${p.name} · ${p.desc}`;
+            toast.classList.add('show');
+            clearTimeout(window.__toastTimer);
+            window.__toastTimer = setTimeout(() => toast.classList.remove('show'), 1800);
+        });
+        document.getElementById('btn-trigger-wave').addEventListener('click', () => stepNext(1));
+        document.getElementById('btn-fix-aspect').addEventListener('click', () => { cfg.uvScale = 1.0; rebuildPrismMatrix(false); });
+
+        const menuToggle = document.getElementById('mobile-menu-toggle');
+        const studioPanel = document.getElementById('studio-panel');
+        menuToggle.addEventListener('click', () => {
+            studioPanel.classList.toggle('mobile-open');
+            menuToggle.textContent = studioPanel.classList.contains('mobile-open') ? '关闭 ✕' : '控制台 ⚙️';
+        });
+
+        window.addEventListener('resize', () => {
+            const w = container.clientWidth || (window.innerWidth - 480) || 1200;
+            const h = container.clientHeight || window.innerHeight || 800;
+            camera.aspect = w / h;
+            camera.updateProjectionMatrix();
+            renderer.setSize(w, h);
+            autoFitCamera(false);
+            updateTextLayoutPreview();
+        });
+
+        // 画布像素尺寸始终跟随容器真实尺寸（防止首帧量错尺寸导致整屏被拉伸、看起来"发虚"）
+        if (window.ResizeObserver) {
+            new ResizeObserver(() => {
+                const w = container.clientWidth, h = container.clientHeight;
+                if (!w || !h) return;
+                const cv = renderer.domElement;
+                if (Math.abs(cv.clientWidth - w) > 1 || Math.abs(cv.clientHeight - h) > 1) {
+                    camera.aspect = w / h;
+                    camera.updateProjectionMatrix();
+                    renderer.setSize(w, h);
+                    autoFitCamera(false);
+                }
+            }).observe(container);
+        }
+
+        // =======================================================
+        // 12. 动力学伺服闭环渲染循环
+        // =======================================================
+        let lastFrameTime = performance.now();
+        function animate() {
+            requestAnimationFrame(animate);
+            const now = performance.now();
+            const dt = Math.min((now - lastFrameTime) / 1000, 1 / 30);
+            lastFrameTime = now;
+            controls.update();
+
+            const speedMultiplier = cfg.speed;
+            const maxOmega = (cfg.maxRpm * speedMultiplier * Math.PI * 2) / 60;
+
+            prisms.forEach(p => {
+                if (!p.animating || now < p.startTime) return;
+
+                const seed01 = ((p.variationSeed % 997) / 996) - 0.5;
+                const kScale = p.motionKScale || 1;
+                const dScale = p.motionDScale || 1;
+                const omegaScale = p.motionMaxScale || 1;
+                const localMaxOmega = maxOmega * omegaScale;
+
+                if (!p.motionStarted) {
+                    p.angularVelocity += (p.motionDirection || 1) * localMaxOmega * (p.motionKick || 0);
+                    p.motionStarted = true;
+                }
+
+                const k = cfg.servoK * speedMultiplier * speedMultiplier * kScale * (1 + seed01 * cfg.variation * 0.20);
+                const d = cfg.servoDamping * speedMultiplier * dScale * (1 - seed01 * cfg.variation * 0.12);
+
+                const error = p.targetAngle - p.currentAngle;
+                const torque = k * error - d * p.angularVelocity;
+
+                p.angularVelocity += torque * dt;
+                p.angularVelocity = Math.max(-localMaxOmega, Math.min(localMaxOmega, p.angularVelocity));
+                p.currentAngle += p.angularVelocity * dt;
+                p.group.rotation.y = p.currentAngle;
+
+                if (Math.abs(error) < 0.002 && Math.abs(p.angularVelocity) < 0.015) p.settleFrames++;
+                else p.settleFrames = 0;
+
+                if (p.settleFrames > 3) {
+                    p.currentAngle = p.targetAngle;
+                    p.group.rotation.y = p.targetAngle;
+                    p.angularVelocity = 0;
+                    p.animating = false;
+                }
+            });
+
+            renderer.render(scene, camera);
+        }
+
+        // 默认载入配置
+        // =======================================================
+        // 翻转屏显示引擎 V2 —— 5×7 点阵字库 + 6×8 字符格
+        //   参考真实 Flip-Disc / Vestaboard：暗色哑光底 + 亮面翻起 = 高对比点阵字
+        //   面 A = 亮面(奶油白，点亮)  面 B = 暗面(哑光黑，熄灭)  面 C = 粉色高亮
+        //   36×16 像素按 6×8 字符格排版 → 每行 5 个字、共 2 行（居中留边）
+        // =======================================================
+        const FACE_STEP = { A: 0, B: 1, C: 2 };
+
+        const FONT57 = {
+            '0': '01110,10001,10001,10001,10001,10001,01110',
+            '1': '00100,01100,00100,00100,00100,00100,01110',
+            '2': '01110,10001,00001,00010,00100,01000,11111',
+            '3': '11111,00010,00100,00010,00001,10001,01110',
+            '4': '00010,00110,01010,10010,11111,00010,00010',
+            '5': '11111,10000,11110,00001,00001,10001,01110',
+            '6': '00110,01000,10000,11110,10001,10001,01110',
+            '7': '11111,00001,00010,00100,01000,01000,01000',
+            '8': '01110,10001,10001,01110,10001,10001,01110',
+            '9': '01110,10001,10001,01111,00001,00010,01100',
+            'A': '01110,10001,10001,11111,10001,10001,10001',
+            'B': '11110,10001,10001,11110,10001,10001,11110',
+            'C': '01110,10001,10000,10000,10000,10001,01110',
+            'D': '11110,10001,10001,10001,10001,10001,11110',
+            'E': '11111,10000,10000,11110,10000,10000,11111',
+            'F': '11111,10000,10000,11110,10000,10000,10000',
+            'G': '01110,10001,10000,10111,10001,10001,01110',
+            'H': '10001,10001,10001,11111,10001,10001,10001',
+            'I': '01110,00100,00100,00100,00100,00100,01110',
+            'J': '00111,00010,00010,00010,00010,10010,01100',
+            'K': '10001,10010,10100,11000,10100,10010,10001',
+            'L': '10000,10000,10000,10000,10000,10000,11111',
+            'M': '10001,11011,10101,10101,10001,10001,10001',
+            'N': '10001,11001,10101,10011,10001,10001,10001',
+            'O': '01110,10001,10001,10001,10001,10001,01110',
+            'P': '11110,10001,10001,11110,10000,10000,10000',
+            'Q': '01110,10001,10001,10001,10101,10010,01101',
+            'R': '11110,10001,10001,11110,10100,10010,10001',
+            'S': '01111,10000,10000,01110,00001,00001,11110',
+            'T': '11111,00100,00100,00100,00100,00100,00100',
+            'U': '10001,10001,10001,10001,10001,10001,01110',
+            'V': '10001,10001,10001,10001,10001,01010,00100',
+            'W': '10001,10001,10001,10101,10101,11011,10001',
+            'X': '10001,10001,01010,00100,01010,10001,10001',
+            'Y': '10001,10001,01010,00100,00100,00100,00100',
+            'Z': '11111,00001,00010,00100,01000,10000,11111',
+            ':': '00000,00100,00100,00000,00100,00100,00000',
+            '-': '00000,00000,00000,01110,00000,00000,00000',
+            '.': '00000,00000,00000,00000,00000,01100,01100',
+            ',': '00000,00000,00000,00000,01100,00100,01000',
+            '/': '00001,00001,00010,00100,01000,10000,10000',
+            '+': '00000,00100,00100,11111,00100,00100,00000',
+            '*': '00000,10101,01110,11111,01110,10101,00000',
+            '%': '10001,00010,00100,00100,01000,10001,10001',
+            '!': '00100,00100,00100,00100,00100,00000,00100',
+            '?': '01110,10001,00001,00110,00100,00000,00100',
+            ' ': '00000,00000,00000,00000,00000,00000,00000'
+        };
+
+        const GLYPH_W = 5, GLYPH_H = 7, CELL_W = 6, CELL_H = 8;
+
+        const FLIP = {
+            active: false,
+            mode: 'clock',
+            text: 'FLIP DISPLAY',
+            grid: null,
+            scrollCol: 0,
+            ripples: [],
+            noise: [],
+            lastTick: 0,
+            stats: { flips: 0, frames: 0 }
+        };
+
+        function flipSlotsX() { return Math.max(1, Math.floor((cfg.cols - 2) / CELL_W)); }
+        function flipSlotsY() { return Math.max(1, Math.floor(cfg.rows / CELL_H)); }
+        function flipOriginX() { return Math.max(0, Math.floor((cfg.cols - (flipSlotsX() * CELL_W - 1)) / 2)); }
+        // 行基线：把整块内容在垂直方向摊开，行间留白（而不是贴在一起）
+        function flipLineY(slotY) {
+            const slots = flipSlotsY();
+            if (slots <= 1) return Math.floor((cfg.rows - GLYPH_H) / 2);
+            return Math.round(slotY * (cfg.rows - GLYPH_H) / (slots - 1));
+        }
+
+        function blankGrid() { return new Uint8Array(cfg.cols * cfg.rows).fill(1); }   // 1 = 暗面
+
+        function setPixel(g, x, y, v) {
+            if (x < 0 || y < 0 || x >= cfg.cols || y >= cfg.rows) return;
+            g[y * cfg.cols + x] = v;
+        }
+
+        function blitChar(g, ch, slotX, slotY, accent) {
+            const rows = FONT57[ch] || FONT57['?'];
+            const parts = rows.split(',');
+            const ox = flipOriginX() + slotX * CELL_W;
+            const oy = flipLineY(slotY);
+            const v = accent ? 2 : 0;
+            for (let r = 0; r < GLYPH_H; r++) {
+                const line = parts[r] || '00000';
+                for (let c = 0; c < GLYPH_W; c++) {
+                    if (line.charAt(c) === '1') setPixel(g, ox + c, oy + r, v);
+                }
+            }
+        }
+
+        function blitLine(g, text, slotY, accentFrom) {
+            const slots = flipSlotsX();
+            const chars = Array.from(String(text));
+            const off = Math.max(0, Math.floor((slots - chars.length) / 2));
+            chars.forEach((ch, i) => {
+                if (i + off >= slots) return;
+                blitChar(g, ch.toUpperCase(), i + off, slotY, accentFrom >= 0 && i >= accentFrom);
+            });
+        }
+
+        function isCJK(s) { return /[\u3400-\u9fff\u3000-\u303f\uff00-\uffef]/.test(s || ''); }
+
+        // 中文等字库外内容：用画布采样兜底（分辨率有限，1~2 字最佳）
+        const flipCanvas = document.createElement('canvas');
+        const flipCtx = flipCanvas.getContext('2d', { willReadFrequently: true });
+
+        function sampleCJKGrid(text) {
+            const w = cfg.cols * 12, h = cfg.rows * 12;
+            if (flipCanvas.width !== w || flipCanvas.height !== h) { flipCanvas.width = w; flipCanvas.height = h; }
+            flipCtx.clearRect(0, 0, w, h);
+            const t = String(text).slice(0, 2);
+            flipCtx.fillStyle = '#ffffff';
+            flipCtx.textAlign = 'center';
+            flipCtx.textBaseline = 'middle';
+            let size = Math.floor(h * 0.78);
+            for (let i = 0; i < 30; i++) {
+                flipCtx.font = '700 ' + size + 'px "Microsoft YaHei", system-ui, sans-serif';
+                if (flipCtx.measureText(t).width <= w * 0.92) break;
+                size -= 2;
+            }
+            flipCtx.fillText(t, w / 2, h / 2);
+            const img = flipCtx.getImageData(0, 0, w, h).data;
+            const g = blankGrid();
+            for (let r = 0; r < cfg.rows; r++) {
+                for (let c = 0; c < cfg.cols; c++) {
+                    let sum = 0, n = 0;
+                    for (let y = r * 12 + 3; y < r * 12 + 9; y++) {
+                        for (let x = c * 12 + 3; x < c * 12 + 9; x++) { sum += img[(y * w + x) * 4 + 3]; n++; }
+                    }
+                    if (n && sum / n > 80) g[r * cfg.cols + c] = 0;
+                }
+            }
+            return g;
+        }
+
+        const DAYS = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
+
+        function buildClockGrid() {
+            const g = blankGrid();
+            const d = new Date();
+            const hh = String(d.getHours()).padStart(2, '0');
+            const mm = String(d.getMinutes()).padStart(2, '0');
+            const ss = String(d.getSeconds()).padStart(2, '0');
+            const blink = d.getSeconds() % 2 === 0;
+            blitLine(g, hh + (blink ? ':' : ' ') + mm, 0, -1);
+            if (flipSlotsY() > 1) blitLine(g, DAYS[d.getDay()] + ss, 1, 3);
+            return g;
+        }
+
+        function buildTextGrid(text) {
+            const t = String(text || '').trim();
+            if (isCJK(t)) return sampleCJKGrid(t);
+            const g = blankGrid();
+            const slots = flipSlotsX();
+            const words = t.toUpperCase().split(/\s+/).filter(Boolean);
+            const lines = [];
+            let cur = '';
+            words.forEach(w => {
+                if (lines.length >= flipSlotsY()) return;
+                const test = cur ? cur + ' ' + w : w;
+                if (test.length <= slots) { cur = test; return; }
+                if (cur) lines.push(cur);
+                cur = w.slice(0, slots);
+            });
+            if (cur && lines.length < flipSlotsY()) lines.push(cur);
+            if (!lines.length) lines.push(t.toUpperCase().slice(0, slots));
+            lines.forEach((ln, i) => blitLine(g, ln, i, -1));
+            return g;
+        }
+
+        function buildMarqueeGrid(text) {
+            const g = blankGrid();
+            const t = (String(text || 'FLIP DISPLAY') + '   ').toUpperCase();
+            const total = t.length;
+            const slots = flipSlotsX();
+            const start = Math.floor(FLIP.scrollCol) % total;
+            // 两行拼成一条连续的字带（像真的滚动字幕屏）
+            for (let sy = 0; sy < flipSlotsY(); sy++) {
+                let line = '';
+                for (let i = 0; i < slots; i++) line += t.charAt((start + sy * slots + i) % total);
+                blitLine(g, line, sy, -1);
+            }
+            return g;
+        }
+
+        function stepForFace(cur, face) {
+            const want = FACE_STEP[face];
+            let best = null;
+            for (let d = -2; d <= 2; d++) {
+                const s = cur + d;
+                if (((s % 3) + 3) % 3 !== want) continue;
+                if (best === null || Math.abs(d) < Math.abs(best - cur)) best = s;
+            }
+            return best === null ? cur : best;
+        }
+
+        function applyGridFaces(grid) {
+            if (!prisms.length) return 0;
+            const pattern = wavePatterns[currentWaveIndex] || wavePatterns[0];
+            const profile = (typeof WAVE_PROFILES !== 'undefined' && WAVE_PROFILES[pattern.profile]) || { k: 1, d: 1, max: 1, kick: 0 };
+            const delays = getDirectionalDelays(pattern, 1);
+            const now = performance.now();
+            const spanMs = (pattern.span || 0.9) * 1000 * cfg.spread / Math.max(0.01, cfg.speed);
+            let moved = 0;
+
+            prisms.forEach((p, i) => {
+                const face = grid[i] === 2 ? 'C' : (grid[i] === 0 ? 'A' : 'B');
+                const cur = (p.faceStep === undefined) ? cfg.rotationStep : p.faceStep;
+                const want = stepForFace(cur, face);
+                if (want === cur) return;
+                moved++;
+                const q = delays.contexts[i];
+                const micro = 1 + ((((p.variationSeed % 1000) / 999) - 0.5) * cfg.variation * 0.25);
+                const delayMs = delays.values[i] * spanMs * micro;
+                const localEnergy = 0.94 + q.h2 * 0.12;
+                p.motionKScale = profile.k * localEnergy;
+                p.motionDScale = profile.d * (1.03 - q.h * 0.06);
+                p.motionMaxScale = profile.max * (0.96 + q.h * 0.08);
+                p.motionKick = profile.kick * (0.82 + q.h2 * 0.36);
+                if (typeof pattern.motion === 'function') {
+                    const m = pattern.motion(q) || {};
+                    if (Number.isFinite(m.k)) p.motionKScale *= m.k;
+                    if (Number.isFinite(m.d)) p.motionDScale *= m.d;
+                    if (Number.isFinite(m.max)) p.motionMaxScale *= m.max;
+                    if (Number.isFinite(m.kick)) p.motionKick += m.kick;
+                }
+                p.motionDirection = want > cur ? 1 : -1;
+                p.motionStarted = false;
+                p.faceStep = want;
+                p.targetAngle = want * STEP_ANGLE;
+                p.startTime = now + delayMs;
+                p.animating = true;
+                p.settleFrames = 0;
+            });
+            FLIP.stats.flips += moved;
+            return moved;
+        }
+
+        function idleShimmer(now) {
+            if (Math.random() > 0.3) return;
+            const n = 1 + Math.floor(Math.random() * 2);
+            for (let k = 0; k < n; k++) {
+                FLIP.noise.push({ i: Math.floor(Math.random() * cfg.cols * cfg.rows), until: now + 400 + Math.random() * 500 });
+            }
+            if (FLIP.noise.length > 60) FLIP.noise.splice(0, FLIP.noise.length - 60);
+        }
+
+        function flipTick() {
+            if (!FLIP.active || !prisms.length) return;
+            const now = performance.now();
+            const dt = now - (FLIP.lastTick || now);
+            FLIP.lastTick = now;
+
+            let grid;
+            if (FLIP.mode === 'clock') grid = buildClockGrid();
+            else if (FLIP.mode === 'text') grid = buildTextGrid(FLIP.text);
+            else if (FLIP.mode === 'marquee') { FLIP.scrollCol += dt / 260; grid = buildMarqueeGrid(FLIP.text); }
+            else grid = buildTextGrid(FLIP.text);
+
+            FLIP.ripples = FLIP.ripples.filter(rp => rp.until > now);
+            FLIP.ripples.forEach(rp => {
+                for (let dr = -rp.r; dr <= rp.r; dr++) {
+                    for (let dc = -rp.r; dc <= rp.r; dc++) {
+                        if (dr * dr + dc * dc > rp.r * rp.r) continue;
+                        setPixel(grid, rp.col + dc, rp.row + dr, 2);
+                    }
+                }
+            });
+
+            FLIP.noise = FLIP.noise.filter(nz => nz.until > now);
+            if (FLIP.mode !== 'marquee') idleShimmer(now);
+            FLIP.noise.forEach(nz => { grid[nz.i] = grid[nz.i] === 1 ? 0 : 1; });
+
+            FLIP.grid = grid;
+            applyGridFaces(grid);
+            FLIP.stats.frames++;
+        }
+
+        function flipSetMode(mode) {
+            FLIP.mode = mode;
+            FLIP.scrollCol = 0;
+            ['clock', 'text', 'marquee', 'ripple'].forEach(m => {
+                const b = document.getElementById('flip-btn-' + m);
+                if (b) b.classList.toggle('active', m === mode);
+            });
+            flipTick();
+            if (typeof showToast === 'function') {
+                const names = { clock: '翻页时钟', text: '静态文字', marquee: '跑马灯滚动', ripple: '手触涟漪（在画面上划动试试）' };
+                showToast('翻转屏模式：' + (names[mode] || mode));
+            }
+        }
+
+        function flipSetText(text) {
+            FLIP.text = text || '';
+            flipTick();
+        }
+
+        function flipApplyPalette(lit, dark, accent) {
+            faceConfigs.A = Object.assign({}, faceConfigs.A, { bgColor: lit, textColor: lit, mainText: '', subText: '', imageTex: null, aspect: 2.0 });
+            faceConfigs.B = Object.assign({}, faceConfigs.B, { bgColor: dark, textColor: dark, mainText: '', subText: '', imageTex: null, aspect: 2.0 });
+            faceConfigs.C = Object.assign({}, faceConfigs.C, { bgColor: accent, textColor: accent, mainText: '', subText: '', imageTex: null, aspect: 2.0 });
+            ['A', 'B', 'C'].forEach(k => { if (typeof replaceMaterialMap === 'function') replaceMaterialMap(k); });
+        }
+
+        function flipEnable() {
+            FLIP.active = true;
+            prisms.forEach(p => {
+                p.faceStep = FACE_STEP.B;
+                p.currentAngle = FACE_STEP.B * STEP_ANGLE;
+                p.targetAngle = p.currentAngle;
+                p.group.rotation.y = p.currentAngle;
+            });
+            FLIP.lastTick = performance.now();
+            flipSetMode(FLIP.mode);
+            if (!FLIP.timer) FLIP.timer = setInterval(flipTick, 250);
+        }
+
+        (function () {
+            const vp = document.getElementById('viewport');
+            let last = 0;
+            vp.addEventListener('mousemove', e => {
+                if (!FLIP.active || FLIP.mode !== 'ripple') return;
+                const now = performance.now();
+                if (now - last < 60) return;
+                last = now;
+                const rect = vp.getBoundingClientRect();
+                const nx = (e.clientX - rect.left) / rect.width - 0.5;
+                const ny = (e.clientY - rect.top) / rect.height - 0.5;
+                const col = Math.round(nx * cfg.cols * 1.16 + cfg.cols / 2);
+                const row = Math.round(ny * cfg.rows * 1.16 + cfg.rows / 2);
+                if (col < 0 || row < 0 || col >= cfg.cols || row >= cfg.rows) return;
+                FLIP.ripples.push({ col: col, row: row, r: 3, until: now + 520 });
+                if (FLIP.ripples.length > 14) FLIP.ripples.shift();
+            }, true);
+        })();
+
+        document.getElementById('flip-text-input').addEventListener('input', e => flipSetText(e.target.value));
+        document.getElementById('flip-text-input').addEventListener('change', e => flipSetText(e.target.value));
+
+        // ---------- 禅模式与底部工具条接线 ----------
+        function flipSyncDock() {
+            const map = { clock: 'dock-clock', text: 'dock-text', marquee: 'dock-marquee', ripple: 'dock-ripple' };
+            Object.keys(map).forEach(k => {
+                const b = document.getElementById(map[k]);
+                if (b) b.classList.toggle('on', FLIP.mode === k);
+            });
+        }
+        function flipToggleZen() {
+            document.body.classList.toggle('flip-zen');
+            const inZen = document.body.classList.contains('flip-zen');
+            document.getElementById('dock-zen').textContent = inZen ? '控制台' : '收起控制台';
+            setTimeout(() => { if (typeof autoFitCamera === 'function') autoFitCamera(true); }, 80);
+        }
+        document.getElementById('dock-text-input').addEventListener('input', e => {
+            document.getElementById('flip-text-input').value = e.target.value;
+            flipSetText(e.target.value);
+        });
+        const _origFlipSetMode = flipSetMode;
+        flipSetMode = function (m) { _origFlipSetMode(m); flipSyncDock(); };
+        flipSyncDock();
+        document.body.classList.add('flip-zen');
+        setTimeout(() => { if (typeof autoFitCamera === 'function') autoFitCamera(true); }, 150);
+
+
+        // 默认载入后进入翻转屏模式（墨点/白底/粉高亮）
+        applyFullPreset(0);
+        // 方形点阵：高度收到 52mm（= 列距 72mm 的可见面宽），间隙收紧、圆角加大
+        cfg.height = 52 * MM; cfg.gap = 1.2 * MM; cfg.radius = 3.4 * MM;
+        document.getElementById('param-gap').value = 1.2;
+        document.getElementById('val-gap').textContent = '1.2 mm';
+        document.getElementById('param-radius').value = 3.5;
+        document.getElementById('val-radius').textContent = '3.5 mm';
+        rebuildPrismMatrix(true);
+        applyBgPreset(4);
+        flipApplyPalette('#f2ede3', '#14161b', '#eeb3ff');
+        flipEnable();
+        animate();
+    </script>
+</body>
+</html>
