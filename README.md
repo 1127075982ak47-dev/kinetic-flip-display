@@ -1,28 +1,45 @@
-# Kinetic Flip Display · 36×16 翻转点阵屏
+# Kinetic Flip Display
 
-一块长在浏览器里的「翻转点阵屏」：36 × 16 颗三棱柱，每颗可以停在三个面上 —— 墨黑（熄灭）、奶油白（点亮）、粉色（高亮）。靠逐格翻转，变出翻页时钟、点阵文字、跑马灯与手触涟漪。
+**36 × 16 三色翻转点阵屏 —— 一块长在浏览器里的数字装置。**
 
-纯前端实现，基于 Three.js，无构建步骤，打开即用。
+576 颗三棱柱，每颗都能停在三个面上：**哑光黑**是熄灭，**奶油白**是点亮，一抹**粉色**是高亮。
+走一秒，它只翻动两三格；你划过的鼠标，会留下粉色的涟漪。
 
-*A three-color flip-disc dot-matrix display (36×16) in the browser. Built with Three.js.*
+*A 36×16 tricolor flip-disc dot-matrix display, living in the browser. Built with Three.js — no build step, no dependencies.*
 
 <p align="center">
-  <img src="screenshots/01-clock.png" width="720" alt="翻页时钟模式">
+  <img src="https://img.shields.io/badge/Three.js-r128-5b8cff" alt="Three.js r128">
+  <img src="https://img.shields.io/badge/dependencies-none-38bdf8" alt="dependencies none">
+  <img src="https://img.shields.io/badge/build-none-f0997b" alt="no build step">
 </p>
 
 <p align="center">
-  <img src="screenshots/02-text.png" width="230" alt="静态文字">
-  <img src="screenshots/03-marquee.png" width="230" alt="跑马灯">
-  <img src="screenshots/04-ripple.png" width="230" alt="手触涟漪">
+  <img src="screenshots/demo-clock.gif" width="760" alt="翻页时钟：走一秒，只翻动几格">
 </p>
 
-## 在线预览
+<p align="center">
+  <a href="https://1127075982ak47-dev.github.io/kinetic-flip-display/"><b>在线试玩 →</b></a>
+</p>
 
-无需安装任何东西，浏览器直接打开：
+## 亮点
 
-**https://1127075982ak47-dev.github.io/kinetic-flip-display/**
+| | |
+| --- | --- |
+| **三面三色，是翻出来的** | 每颗棱柱三个面 = 三种物理状态（墨黑 / 奶油白 / 粉）。颜色不是贴图，是「翻」出来的 |
+| **稀疏翻转** | 只翻「值变了」的格子 —— 时钟走一秒只动两三颗，像水面只在有风处起皱 |
+| **20 款翻转编排** | 波浪 / 雨滴 / 涟漪 / 螺旋……同一块屏，换一种呼吸方式 |
+| **手触涟漪** | 鼠标划过之处，粉色潮水般翻起，又缓缓退去 |
+| **哑光面料** | roughness ≥ 0.86 / metalness = 0 —— 暗场里它像一块真装置，而不是一张发光的屏幕 |
+| **自建点阵字库** | 5×7 字库 + 6×8 字符格，英文数字棱角分明；中文走画布采样，1~2 字最佳 |
 
-> 提示：首次发布需等 GitHub Pages 完成部署（约 1 分钟）；若暂时打不开可稍等重试。
+<p align="center">
+  <img src="screenshots/demo-ripple.gif" width="760" alt="鼠标划过，粉色涟漪翻涌">
+</p>
+
+## 灵感
+
+来自老式机场与火车站的**翻转点阵屏（Flip-Disc）** —— 成百上千片机械翻板在暗场里哗啦作声，把时间与目的地翻出机械质感。
+这个作品想复刻的不是「显示」，而是那种**每一格翻动都有重量**的实体感。
 
 ## 四种模式
 
@@ -38,7 +55,7 @@
 - 打开后默认进入 **禅模式**：整屏只有装置本身，底部一条极简控制条
 - 底部控制条：切换四种模式 / 输入自定义文字 / 展开完整控制台
 - 鼠标左键拖拽旋转视角，滚轮缩放
-- 「控制台」面板：三面配色与材质、灯光、「深空展墙」预设、翻转动效编排（多款算法）
+- 「控制台」面板：三面配色与材质、灯光、「深空展墙」预设、翻转动效编排（20 款算法）
 
 ## 本地运行
 
@@ -53,7 +70,7 @@ python -m http.server 8080
 
 ## 技术要点
 
-- **三面三色点阵**：每颗棱柱的三个面 = 三种状态（墨黑 / 奶油白 / 粉），逐格控制停在哪一面
+- **三面三色点阵**：每颗棱柱的三个面 = 三种状态，逐格控制停在哪一面
 - **稀疏翻转**：每次只翻「值变了」的格子 —— 时钟每秒只动几个格子，安静而克制
 - **自建 5×7 点阵字库**：6×8 字符格，英文与数字最清晰；中文经画布采样生成点阵（1~2 字最佳）
 - **哑光面料**：roughness ≥ 0.86、metalness = 0 —— 暗场里像一块真正的装置，而不是发亮的屏幕
@@ -61,12 +78,27 @@ python -m http.server 8080
 ## 目录结构
 
 ```
-index.html            单文件应用（结构 + 样式 + 逻辑）
-lib/three.min.js      Three.js（本地内置，非 CDN）
-lib/OrbitControls.js  视角控制
-screenshots/          README 配图
+index.html             单文件应用（结构 + 样式 + 逻辑）
+lib/three.min.js       Three.js r128（本地内置，非 CDN）
+lib/OrbitControls.js   视角控制
+screenshots/           README 配图（含动态演示）
 ```
+
+<details>
+<summary>更多静态画面</summary>
+
+<p align="center">
+  <img src="screenshots/01-clock.png" width="720" alt="翻页时钟">
+</p>
+
+<p align="center">
+  <img src="screenshots/02-text.png" width="236" alt="静态文字">
+  <img src="screenshots/03-marquee.png" width="236" alt="跑马灯">
+  <img src="screenshots/04-ripple.png" width="236" alt="手触涟漪">
+</p>
+
+</details>
 
 ---
 
-Made by winfred · 基于 [Three.js](https://threejs.org/)
+Made by winfred · Built with [Three.js](https://threejs.org/)
