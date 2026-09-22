@@ -29,7 +29,7 @@
 
         /* 3D 渲染主视口 (柔和中性渐变) */
         #viewport {
-            flex: 1; position: relative; height: 100%; cursor: grab;
+            flex: 1; min-width: 0; position: relative; height: 100%; cursor: grab;
             background: radial-gradient(circle at 50% 50%, var(--bg-grad-start) 0%, var(--bg-grad-end) 100%);
             transition: background 0.4s ease;
         }
@@ -60,6 +60,12 @@
             color: #f2ede3; font-size: 12px; padding: 6px 12px; border-radius: 999px; outline: none;
         }
         #flip-dock .sep { width: 1px; height: 18px; background: rgba(255, 255, 255, 0.12); }
+        @media (max-width: 480px) {
+            #flip-dock { gap: 4px; padding: 6px 8px; bottom: 14px; max-width: calc(100vw - 16px); box-sizing: border-box; }
+            #flip-dock button { padding: 5px 7px; font-size: 11px; white-space: nowrap; }
+            #flip-dock input { width: auto; flex: 1 1 60px; min-width: 50px; padding: 5px 9px; font-size: 11px; }
+            #flip-dock .sep { display: none; }
+        }
 
         #canvas-container { width: 100%; height: 100%; }
 
@@ -304,6 +310,12 @@
 
         .toggle-wrap { display: flex; align-items: center; gap: 8px; font-size: 12px; cursor: pointer; }
         .toggle-checkbox { width: 16px; height: 16px; accent-color: var(--accent-blue); cursor: pointer; }
+        .panel-zen-btn {
+            border: 1px solid var(--border-color); background: rgba(255,255,255,0.06);
+            color: var(--text-sub); font-size: 12px; padding: 4px 11px; border-radius: 999px;
+            cursor: pointer; transition: all 0.2s ease;
+        }
+        .panel-zen-btn:hover { background: rgba(255,255,255,0.14); color: #fff; }
 
         @media (max-width: 860px) {
             #mobile-menu-toggle { display: block; }
@@ -400,10 +412,13 @@
                 <div class="panel-title">KINETIC FLIP DISPLAY</div>
                 <div class="panel-sub">36×16 Flip-Dot Matrix · 三色点阵显示</div>
             </div>
-            <label class="toggle-wrap" title="自动循环演示所有波形">
-                <input type="checkbox" id="toggle-auto-loop" class="toggle-checkbox">
-                <span>自动巡展</span>
-            </label>
+            <div style="display:flex; align-items:center; gap:10px;">
+                <label class="toggle-wrap" title="自动循环演示所有波形">
+                    <input type="checkbox" id="toggle-auto-loop" class="toggle-checkbox">
+                    <span>自动巡展</span>
+                </label>
+                <button class="panel-zen-btn" onclick="flipToggleZen()" title="收起到极简模式">极简</button>
+            </div>
         </div>
 
         <div class="panel-body">
@@ -2757,7 +2772,10 @@
         const _origFlipSetMode = flipSetMode;
         flipSetMode = function (m) { _origFlipSetMode(m); flipSyncDock(); };
         flipSyncDock();
-        document.body.classList.add('flip-zen');
+        // 默认：桌面端直接展示完整控制台；小屏（≤860px）或 ?zen=1 时进入极简模式
+        if (new URLSearchParams(location.search).get('zen') === '1' || window.innerWidth <= 860) {
+            document.body.classList.add('flip-zen');
+        }
         setTimeout(() => { if (typeof autoFitCamera === 'function') autoFitCamera(true); }, 150);
 
 
